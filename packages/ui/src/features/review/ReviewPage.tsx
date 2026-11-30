@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "../../lib/toast";
@@ -18,6 +18,42 @@ import { EmptyState } from "../../components/ui/misc";
 import { ReviewIssues } from "./ReviewIssues";
 import { ReviewActivity } from "./ReviewActivity";
 import { reviewPhase, reviewProgress } from "./reviewData";
+
+const scrollKey = (pid: string) => `wenyi.reviewScroll.${pid}`;
+
+/** Remember the content pane's scroll offset so returning to this page resumes there. */
+function useRememberedScroll(pid: string, ready: boolean) {
+  const anchor = useRef<HTMLDivElement>(null);
+  const restored = useRef(false);
+  const pane = () =>
+    anchor.current?.closest<HTMLElement>('[data-slot="content"]') ?? null;
+  useLayoutEffect(() => {
+    if (!ready || restored.current) return;
+    restored.current = true;
+    try {
+      const saved = Number(sessionStorage.getItem(scrollKey(pid)));
+      if (saved > 0) pane()?.scrollTo(0, saved);
+    } catch {
+      /* storage unavailable: start at the top */
+    }
+  }, [pid, ready]);
+  useEffect(() => {
+    const element = pane();
+    if (!element) return;
+    const save = () => {
+      // Ignore the reset to 0 that happens while the page is still loading.
+      if (!restored.current) return;
+      try {
+        sessionStorage.setItem(scrollKey(pid), String(element.scrollTop));
+      } catch {
+        /* ignore */
+      }
+    };
+    element.addEventListener("scroll", save, { passive: true });
+    return () => element.removeEventListener("scroll", save);
+  }, [pid]);
+  return anchor;
+}
 
 export default function ReviewPage() {
   const { pid = "" } = useParams();
@@ -103,8 +139,10 @@ function ReviewWorkbench({ pid }: { pid: string }) {
     runs.error ||
     run.error ||
     workflow.error;
+  const scrollAnchor = useRememberedScroll(pid, !!run.data && !loading);
   return (
     <>
+      <div ref={scrollAnchor} />
       <PageHeader
         title={t("common.wholeBookReview")}
         actions={

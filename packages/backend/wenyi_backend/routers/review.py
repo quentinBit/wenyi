@@ -84,6 +84,36 @@ def _reconcile_running(pid: str, runs: list[dict]) -> None:
                         break
 
 
+def _manual_edit_checker(storage, started_at):
+    """Return a cached test: was this paragraph hand-edited after the review started?"""
+
+    def parse(value):
+        try:
+            moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+    since = parse(started_at) if started_at else None
+    cache: dict[tuple[int, int], bool] = {}
+
+    def check(chapter: int, segment: int) -> bool:
+        key = (chapter, segment)
+        if key not in cache:
+            try:
+                history = storage.load_segment_history(chapter, segment)
+            except (KeyError, FileNotFoundError):
+                history = []
+            cache[key] = any(
+                entry.get("kind") == "manual"
+                and (since is None or ((at := parse(entry.get("created_at"))) and at >= since))
+                for entry in history
+            )
+        return cache[key]
+
+    return check
+
+
 @router.post("/run", response_model=JobEnqueued)
 async def run_ai_review(pid: str, body: ReviewRunRequest | None = None) -> dict:
     require_project(pid)
@@ -115,7 +145,13 @@ def get_run(pid: str, rid: str) -> dict:
     require_project(pid)
     with closing(storage_for(pid)) as storage, storage.state_lock():
         run = _review_run(storage, rid)
-        run["items"] = review_items(storage, rid, run["result"], run["autofix"])
+        run["items"] = review_items(
+            storage,
+            rid,
+            run["result"],
+            run["autofix"],
+            manual_edited=_manual_edit_checker(storage, run.get("created_at")),
+        )
     _reconcile_running(pid, [run])
     return run
 
