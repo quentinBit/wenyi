@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useI18n } from "../../i18n";
 import type { ReviewItem } from "../../api/types";
 import { Input, Label } from "../../components/ui/form";
@@ -6,6 +6,34 @@ import { Select, SelectItem } from "../../components/ui/select";
 import { Badge } from "../../components/ui/badge";
 import { ReviewItemDetails } from "./ReviewItemDetails";
 import { itemStatuses, itemType } from "./reviewData";
+
+const filterKey = (pid: string) => `wenyi.reviewFilter.${pid}`;
+
+/** Keep the search text and status filter when the user leaves and returns to this page. */
+function useRememberedFilter(pid: string) {
+  const [filter, setFilter] = useState(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(filterKey(pid)) || "{}");
+      return {
+        search: typeof saved.search === "string" ? saved.search : "",
+        status:
+          saved.status === "all" || saved.status in itemStatuses
+            ? (saved.status as string)
+            : "all",
+      };
+    } catch {
+      return { search: "", status: "all" };
+    }
+  });
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(filterKey(pid), JSON.stringify(filter));
+    } catch {
+      /* storage unavailable: the filter just resets next time */
+    }
+  }, [pid, filter]);
+  return [filter, setFilter] as const;
+}
 
 export function ReviewIssues({
   pid,
@@ -15,8 +43,12 @@ export function ReviewIssues({
   items: ReviewItem[];
 }) {
   const { t } = useI18n();
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("all");
+  const [filter, setFilter] = useRememberedFilter(pid);
+  const { search, status } = filter;
+  const setSearch = (value: string) =>
+    setFilter((current) => ({ ...current, search: value }));
+  const setStatus = (value: string) =>
+    setFilter((current) => ({ ...current, status: value }));
   // Search the fields the user can actually see, not the JSON serialization: key
   // names, enum values and issue-id hashes made every query a near-full match
   // (audit I-2).
