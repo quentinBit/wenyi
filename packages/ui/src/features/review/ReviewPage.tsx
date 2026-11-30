@@ -251,7 +251,7 @@ function ReviewWorkbench({ pid }: { pid: string }) {
               </p>
             )}
             {!!items.length && (
-              <ReviewIssues key={run.data.id} pid={pid} items={items} />
+              <ReviewIssues key={run.data.id} pid={pid} rid={run.data.id} items={items} />
             )}
             {!items.length &&
               status === "completed" &&
