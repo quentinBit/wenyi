@@ -1,4 +1,8 @@
 import { Link } from "react-router-dom";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { api } from "../../api/client";
+import { toast } from "../../lib/toast";
+import { Button } from "../../components/ui/button";
 import { useI18n } from "../../i18n";
 import type { ReviewItem, ReviewLocation } from "../../api/types";
 import { Badge } from "../../components/ui/badge";
@@ -13,6 +17,24 @@ export function ReviewItemDetails({
   item: ReviewItem;
 }) {
   const { t } = useI18n();
+  const qc = useQueryClient();
+  // Write an AI-suggested translation into the paragraph through the same guarded edit
+  // API as manual edits: it is refused if the paragraph changed since the review.
+  const adopt = useMutation({
+    mutationFn: (target: string) =>
+      api.editSegment(
+        pid,
+        item.location!.chapter,
+        item.location!.segment_index,
+        target,
+        item.location!.current_target ?? null,
+      ),
+    onSuccess: () => {
+      for (const key of ["review-run", "review-runs", "chapters"])
+        qc.invalidateQueries({ queryKey: [key, pid] });
+      toast.success("已寫入建議譯文");
+    },
+  });
   const supporting = (item.evidence || []).filter(
     (location) =>
       location.chapter !== item.location?.chapter ||
@@ -40,14 +62,34 @@ export function ReviewItemDetails({
       {!!item.changes?.length && (
         <section className="space-y-2">
           <h4 className="font-medium">{t("review.suggestedTranslation")}</h4>
-          {item.changes.map((change, index) => (
-            <p
-              key={index}
-              className="select-text rounded-md bg-surface p-3 whitespace-pre-wrap [overflow-wrap:anywhere]"
-            >
-              {text(change.suggested_target) || t("review.emptyTranslation")}
-            </p>
-          ))}
+          {item.changes.map((change, index) => {
+            const suggested = text(change.suggested_target);
+            const canAdopt =
+              !!item.location &&
+              !!suggested &&
+              suggested !== item.location.current_target &&
+              change.chapter === item.location.chapter &&
+              change.index === item.location.text_index;
+            return (
+              <div key={index} className="space-y-2">
+                <p className="select-text rounded-md bg-surface p-3 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                  {suggested || t("review.emptyTranslation")}
+                </p>
+                {canAdopt && (
+                  <Button
+                    variant="outline"
+                    disabled={adopt.isPending}
+                    onClick={() => {
+                      if (window.confirm("用這段建議譯文取代目前的譯文？（會留下改動記錄）"))
+                        adopt.mutate(suggested);
+                    }}
+                  >
+                    採用此建議
+                  </Button>
+                )}
+              </div>
+            );
+          })}
         </section>
       )}
       {!!item.publications?.length && (
