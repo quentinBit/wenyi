@@ -8,6 +8,7 @@ from collections.abc import Iterable, Sequence
 from ..text.markers import mark
 from ..text.richtext import Placeholder, RichText
 from ..text.ruby import strip_ruby_markers
+from ..text.tokens import count_tokens
 from ..text.units import Unit, as_translation, unit_list
 from .agents.polisher import Polisher as PolisherAgent
 from .base import ModelStep, TermsLike, term_list
@@ -79,7 +80,22 @@ class Polisher(ModelStep):
         """
         [agent] = self._agents
         following = self._shown(following)
-        if draft.conversation is not None and not self._config.replaces_prompt("polisher_system"):
+        # Continuing resends the whole translation prompt plus the draft. On a
+        # local context window that can exceed the limit even when the
+        # translation itself fit, so fall back to a fresh polish request
+        # (targets + bounded glossary only) instead of failing the batch.
+        window = self._config.pipeline.context_window_tokens
+        conversation_tokens = (
+            sum(count_tokens(m.get("content", "")) for m in draft.conversation)
+            if draft.conversation
+            else 0
+        )
+        fits_window = not window or conversation_tokens <= int(window * 0.72)
+        if (
+            draft.conversation is not None
+            and fits_window
+            and not self._config.replaces_prompt("polisher_system")
+        ):
             edited = agent.polish_continue(
                 draft.conversation, n=len(draft.indices), next_source=following
             )

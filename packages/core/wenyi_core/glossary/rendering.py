@@ -6,7 +6,8 @@ import json
 
 from ..i18n.genres import DEFAULT_GENRE, Genre, compose
 from ..i18n.resources import read_text
-from ..models.glossary import GlossaryTerm
+from ..models.glossary import TYPE_PERSON, GlossaryTerm
+from ..text.tokens import count_tokens
 from .notes import guidance
 from .store import GlossaryStore
 
@@ -17,12 +18,21 @@ def render_glossary(
     source_lang: str,
     note_source: str | None = None,
     genre: Genre = DEFAULT_GENRE,
+    max_tokens: int = 0,
+    relevant_source: str | None = None,
 ) -> str:
-    """Render mappings, optional source-scoped notes, and Japanese-source readings."""
+    """Render mappings, optional source-scoped notes, and Japanese-source readings.
+
+    With ``max_tokens`` set (a local context window), keep the mappings that
+    matter for this request first: terms occurring in ``relevant_source``,
+    then person names, then the rest in stable order, until the budget fills.
+    The full glossary grows with the book and is otherwise unbounded. With no
+    budget the rendering is byte-identical to the historical full list.
+    """
     if not terms:
         return "(none)"
-    lines = []
-    for t in terms:
+
+    def line(t: GlossaryTerm) -> str:
         extra = []
         if t.gender:
             extra.append(t.gender)
@@ -30,7 +40,30 @@ def render_glossary(
             extra.append(f"Pronunciation: {t.reading}")
         tag = f"({t.type}{(', ' + ', '.join(extra)) if extra else ''})"
         alias = f" [Aliases:  {', '.join(t.aliases)}]" if t.aliases else ""
-        lines.append(f"- {t.source} → {t.target}{tag}{alias}")
+        return f"- {t.source} → {t.target}{tag}{alias}"
+
+    if max_tokens > 0:
+        relevant = (
+            {id(t) for t in GlossaryStore.terms_in(terms, relevant_source)}
+            if relevant_source
+            else set()
+        )
+        ordered = sorted(terms, key=lambda t: (id(t) not in relevant, t.type != TYPE_PERSON))
+        lines = []
+        used = 0
+        omitted = False
+        for t in ordered:
+            rendered = line(t)
+            cost = count_tokens(rendered) + 1
+            if lines and used + cost > max_tokens:
+                omitted = True
+                continue
+            lines.append(rendered)
+            used += cost
+        if omitted:
+            lines.append("[Additional glossary mappings omitted to fit the context window.]")
+    else:
+        lines = [line(t) for t in terms]
     notes = render_term_notes(terms, note_source, genre=genre) if note_source is not None else ""
     if notes:
         lines.append(notes)

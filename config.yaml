@@ -30,6 +30,7 @@ pipeline:
   polish: true # Polish the full translation using polish.body; enabled by default and adds substantial cost
   translation_mode: standard # standard | three_draft_synthesis; three_draft_synthesis requires polish
   rolling_context_tokens: 512 # Recent translation budget in tokens (tiktoken cl100k_base)
+  context_window_tokens: 0 # Local-model context limit (e.g. 16384); 0 = unlimited (cloud default). When set, prompt context blocks are capped to fit and oversized requests fail locally with the operation named.
   glossary_note_workers: 0 # Incremental evidence notes: 0 disables, 1-16 workers per batch
   book_understanding: true # Prescan complete chapters for digests and a whole-book synopsis; disable to save prescan cost
   prescan_concurrency: 4 # Concurrent chapter-digest workers; chapters are independent, 1 runs serially

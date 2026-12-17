@@ -39,6 +39,8 @@ class Polisher(Agent):
                 note_source=(
                     "\n".join(sources or []) if self.config.pipeline.use_glossary_notes else None
                 ),
+                max_tokens=self.config.pipeline.context_budget(0.09),
+                relevant_source="\n".join(sources or targets),
             ),
             object_guidance=prompts.optional_section(prompts.protected_object_rules(targets)),
             style=style or "(none)",

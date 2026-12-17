@@ -380,6 +380,7 @@ described under [scope](#scope).
 | `pipeline.polish` | `true` | Polish translated batches; adds substantial model work. |
 | `pipeline.align_retry_limit` | `2` | Additional structural-output attempts; `0` disables them. |
 | `pipeline.rolling_context_tokens` | `512` | Preceding translation budget, integer ≥ 0, counted with `cl100k_base`. |
+| `pipeline.context_window_tokens` | `0` | Total context window of a local model (prompt + output), e.g. `16384` for a 14B model in LM Studio on 12 GB VRAM. `0` keeps cloud-sized behaviour. When set, injected context (synopsis, chapter digest, style, glossary, prescan and review blocks) is capped to fractions of the window, glossary mappings occurring in the current batch are kept first, polish falls back to a fresh request when continuing the translation conversation would overflow, and a request that still cannot fit fails locally naming the operation instead of returning the provider's HTTP 400. Pair it with the model's `max_output_tokens` and a smaller `segment.max_tokens_per_batch`. |
 | `pipeline.book_understanding` | `true` | Generate full-source chapter digests and a book synopsis. |
 | `pipeline.prescan_concurrency` | `4` | Chapter-digest concurrency; use `1` for sequential work. |
 | `pipeline.synopsis_source_tokens` | `8000` | Positive integer token budget for each chapter-digest source chunk. |

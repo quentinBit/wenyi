@@ -20,15 +20,24 @@ from .base import Agent
 class Synopsizer(Agent):
     policy_phase = "analysis"
 
+    @property
+    def _source_budget(self) -> int:
+        # A local context window also has to hold the prompt and the digest
+        # the model writes back; the configured budget alone assumes cloud size.
+        return self.config.pipeline.context_cap(self.config.pipeline.synopsis_source_tokens, 0.22)
+
+    @property
+    def _reduce_budget(self) -> int:
+        return self.config.pipeline.context_cap(self.config.pipeline.synopsis_reduce_tokens, 0.18)
+
     def digest_chapter(self, source_text: str) -> str:
         """Cover every source block; publish nothing if any map or merge fails."""
         if not source_text.strip():
             return ""
-        pipeline = self.config.pipeline
         digests = []
-        for source in split_balanced_tokens(source_text, pipeline.synopsis_source_tokens):
+        for source in split_balanced_tokens(source_text, self._source_budget):
             digest = self._digest(source)
-            if not digest or count_tokens(digest) > pipeline.synopsis_reduce_tokens:
+            if not digest or count_tokens(digest) > self._reduce_budget:
                 return ""
             digests.append(digest)
         return self._reduce(digests, self._merge_digests)
@@ -59,7 +68,7 @@ class Synopsizer(Agent):
         if not items:
             return ""
         # Split oversized legacy/caller inputs without dropping their endings.
-        budget = self.config.pipeline.synopsis_reduce_tokens
+        budget = self._reduce_budget
         items = [chunk for item in items for chunk in split_balanced_tokens(item, budget)]
         return self._reduce(
             items, lambda group: self._synth(group, analysis_brief, glossary), synthesize_one=True
@@ -75,7 +84,7 @@ class Synopsizer(Agent):
         """Bound every group and require strict progress to prevent runaway reductions."""
         if len(items) == 1 and not synthesize_one:
             return items[0]
-        budget = self.config.pipeline.synopsis_reduce_tokens
+        budget = self._reduce_budget
         for _ in range(32):
             groups = self._group(items, budget)
             if len(groups) == 1:
@@ -122,7 +131,9 @@ class Synopsizer(Agent):
         numbered = "\n".join(f"[{i}] {d}" for i, d in enumerate(digests))
         style_lines = []
         for line in analysis_brief.splitlines():
-            if count_tokens("\n".join([*style_lines, line])) > 4000:
+            if count_tokens("\n".join([*style_lines, line])) > self.config.pipeline.context_cap(
+                4000, 0.05
+            ):
                 style_lines.append("[Additional style context omitted by budget.]")
                 break
             style_lines.append(line)
@@ -138,7 +149,7 @@ class Synopsizer(Agent):
         mappings = ""
         for term in GlossaryStore.terms_in(glossary or [], "\n".join(digests)):
             line = json.dumps([term.source, term.target, term.type], ensure_ascii=False) + "\n"
-            if count_tokens(mappings + line) > 6000:
+            if count_tokens(mappings + line) > self.config.pipeline.context_cap(6000, 0.05):
                 mappings += "[Additional mappings omitted; retain source-spelling identities.]\n"
                 break
             mappings += line

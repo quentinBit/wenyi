@@ -79,6 +79,7 @@ pipeline:
   polish: true # Polish the full translation using polish.body; enabled by default and adds substantial cost
   translation_mode: standard # standard | three_draft_synthesis; three_draft_synthesis requires polish
   rolling_context_tokens: 512 # Recent translation budget in tokens (tiktoken cl100k_base)
+  context_window_tokens: 0 # Local-model context limit (e.g. 16384); 0 = unlimited (cloud default). When set, prompt context blocks are capped to fit and oversized requests fail locally with the operation named.
   glossary_note_workers: 0 # Incremental evidence notes: 0 disables, 1-16 workers per batch
   book_understanding: true # Prescan complete chapters for digests and a whole-book synopsis; disable to save prescan cost
   prescan_concurrency: 4 # Concurrent chapter-digest workers; chapters are independent, 1 runs serially
@@ -159,12 +160,35 @@ class PipelineConfig(BaseModel):
     align_retry_limit: int = 2
     polish: bool = True  # Polish the full translation by default; disable to save cost
     rolling_context_tokens: int = Field(default=512, ge=0)
+    # Total context window of a local model (prompt + output), e.g. 16384 for a
+    # 14B model in LM Studio on 12 GB VRAM. 0 (default) keeps the cloud-sized
+    # behaviour: full glossary, full synopsis/digest injection, prescan budgets
+    # as configured. When set, context blocks are capped to fractions of the
+    # window and the router rejects a request that still cannot fit, naming
+    # the operation instead of surfacing the provider's bare HTTP 400.
+    context_window_tokens: int = Field(default=0, ge=0)
     # Note generation requires an opted-in workflow runner.
     glossary_note_workers: int = Field(default=0, ge=0, le=16)
 
     @property
     def use_glossary_notes(self) -> bool:
         return self.glossary_note_workers > 0
+
+    def context_cap(self, ceiling: int, fraction: float) -> int:
+        """Cap one prompt block at ``fraction`` of the local context window.
+
+        ``ceiling`` is the block's configured/default budget. With no local
+        window configured the ceiling stands, so cloud requests are unchanged.
+        """
+        if not self.context_window_tokens:
+            return ceiling
+        return min(ceiling, max(128, int(self.context_window_tokens * fraction)))
+
+    def context_budget(self, fraction: float) -> int:
+        """Token budget for a block that is otherwise unbounded (0 = no cap)."""
+        if not self.context_window_tokens:
+            return 0
+        return max(128, int(self.context_window_tokens * fraction))
 
     # Prescan for a synopsis and chapter digests; disable to save prescan cost.
     book_understanding: bool = True

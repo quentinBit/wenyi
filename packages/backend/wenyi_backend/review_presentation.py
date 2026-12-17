@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 from wenyi_core.review.models import integer_index
@@ -31,7 +32,13 @@ def _status(records: list[dict]) -> str:
     return "pending"
 
 
-def review_items(storage, rid: str, result: dict, autofix: dict) -> list[dict[str, Any]]:
+def review_items(
+    storage,
+    rid: str,
+    result: dict,
+    autofix: dict,
+    manual_edited: Callable[[int, int], bool] | None = None,
+) -> list[dict[str, Any]]:
     """Join by issue identity, retaining unlinked suggestions and publication failures.
 
     Source/current-target excerpts are explicitly current chapter data, not invented
@@ -103,14 +110,24 @@ def review_items(storage, rid: str, result: dict, autofix: dict) -> list[dict[st
             match = re.fullmatch(r"ch(\d+):text(\d+):seg(\d+)", ref)
             if match and (resolved := location(*(int(part) for part in match.groups()))):
                 evidence.append(resolved)
+        status = _status(publications)
+        loc = location(value.get("chapter"), value.get("index"))
+        # A paragraph the user edited by hand after this review counts as handled.
+        if (
+            status in {"pending", "failed"}
+            and loc is not None
+            and manual_edited is not None
+            and manual_edited(loc["chapter"], loc["segment_index"])
+        ):
+            status = "fixed"
         return {
             "id": key,
             "kind": kind,
             "type": str(value.get("type") or ""),
             "detail": str(value.get("detail") or value.get("explanation") or ""),
             "suggestion": str(value.get("suggestion") or ""),
-            "status": _status(publications),
-            "location": location(value.get("chapter"), value.get("index")),
+            "status": status,
+            "location": loc,
             "evidence": evidence,
             "issue": value if kind == "issue" else {},
             "changes": suggestions,

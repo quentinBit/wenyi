@@ -87,6 +87,17 @@ class ReviewChunkService:
         each completed chunk checkpoint so interrupted scans keep finished-chunk usage.
         """
         budget = self._config.segment.max_tokens_per_batch * 3
+        if self._config.pipeline.context_window_tokens:
+            # The chunk prompt carries source AND target pairs plus the
+            # glossary; three batches of source alone can overflow a local
+            # window. Bound the source side to an eighth of the window.
+            budget = min(
+                budget,
+                max(
+                    self._config.segment.max_tokens_per_batch,
+                    self._config.pipeline.context_budget(0.125),
+                ),
+            )
         chunks = self.pack_contiguous(text_segs, budget)
         if not chunks:
             return []

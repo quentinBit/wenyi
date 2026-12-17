@@ -441,5 +441,7 @@ def credential_store() -> CredentialStore:
 def build_local_client(config: Config, store: CredentialStore | None = None) -> RoutedLLMClient:
     """Freeze credentials now, before validation or execution starts."""
     return DesktopLLMClient(
-        config.llm, credentials=(store or credential_store()).snapshot(config.llm.providers)
+        config.llm,
+        credentials=(store or credential_store()).snapshot(config.llm.providers),
+        context_window_tokens=config.pipeline.context_window_tokens,
     )

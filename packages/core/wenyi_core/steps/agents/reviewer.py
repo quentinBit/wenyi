@@ -109,6 +109,8 @@ class Reviewer(Agent):
                 glossary_terms or [],
                 source_lang=self.src,
                 genre=self.language_policy.context.genre,
+                max_tokens=self.config.pipeline.context_budget(0.09),
+                relevant_source="\n".join(sources),
             ),
             n=len(sources),
             pairs=prompts.numbered_pairs(sources, targets),

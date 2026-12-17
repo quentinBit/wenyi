@@ -11,4 +11,8 @@ from .router import RoutedLLMClient
 def build_client(
     config: Config, *, credentials: Mapping[str, str | None] | None = None
 ) -> RoutedLLMClient:
-    return RoutedLLMClient(config.llm, credentials=credentials)
+    return RoutedLLMClient(
+        config.llm,
+        credentials=credentials,
+        context_window_tokens=config.pipeline.context_window_tokens,
+    )

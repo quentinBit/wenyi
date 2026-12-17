@@ -107,7 +107,12 @@ class GlossaryExtractor(Agent):
             "glossary_extractor_user",
             src=self.src,
             tgt=self.tgt,
-            glossary=rendering.render_glossary(existing, source_lang=self.src),
+            glossary=rendering.render_glossary(
+                existing,
+                source_lang=self.src,
+                max_tokens=self.config.pipeline.context_budget(0.12),
+                relevant_source=source_text,
+            ),
             source=source_text,
             target=target_text,
         )

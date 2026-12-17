@@ -356,6 +356,7 @@ CLI 只覆盖其参数明确支持的设置；Web/Desktop 项目限制见[作用
 | `pipeline.polish` | `true` | 润色已译批次，增加较多模型工作。 |
 | `pipeline.align_retry_limit` | `2` | 额外结构输出尝试次数；`0` 关闭。 |
 | `pipeline.rolling_context_tokens` | `512` | 前文译文预算，整数 ≥ 0，按 `cl100k_base` 计数。 |
+| `pipeline.context_window_tokens` | `0` | 本地模型的总上下文窗口（提示词 + 输出），例如 12 GB 显存下 LM Studio 中 14B 模型的 `16384`。`0` 保持云端量级行为。设置后，注入的上下文（全书概要、章节摘要、文风、术语表、预扫与审校块）按窗口比例封顶，术语表优先保留本批命中的映射，润色在续聊会溢出时改走独立请求；仍装不下的请求会在本地报错并指明操作，而不是返回提供商的 HTTP 400。请与模型的 `max_output_tokens` 和更小的 `segment.max_tokens_per_batch` 配合使用。 |
 | `pipeline.book_understanding` | `true` | 生成覆盖完整原文的章节摘要和全书概要。 |
 | `pipeline.prescan_concurrency` | `4` | 章节摘要并发；`1` 为顺序执行。 |
 | `pipeline.synopsis_source_tokens` | `8000` | 每个章节摘要原文块的 token 预算，正整数。 |

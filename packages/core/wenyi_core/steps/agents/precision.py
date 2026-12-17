@@ -13,6 +13,7 @@ from ...llm.json_parser import JsonParseError, parse_json_loose
 from ...llm.retrying import TruncatedResponseError
 from ...models.glossary import GlossaryTerm
 from ...text.alignment.objects import marked_sources
+from ...text.tokens import truncate_to_tokens
 from . import prompts
 from .base import Agent
 from .translator import Translator
@@ -52,12 +53,15 @@ class PrecisionAgent(Agent):
         annotations = Translator._validate_annotation_contexts(
             list(inputs.sources), inputs.annotation_contexts
         )
+        pipeline = self.config.pipeline
         return self.render(
             "precision_packet",
             packet=json.dumps(
                 {
-                    "style": inputs.style,
-                    "book_synopsis": inputs.book_synopsis,
+                    "style": truncate_to_tokens(inputs.style, pipeline.context_budget(0.05)),
+                    "book_synopsis": truncate_to_tokens(
+                        inputs.book_synopsis, pipeline.context_budget(0.06)
+                    ),
                     "glossary": rendering.render_glossary(
                         list(inputs.terms),
                         source_lang=self.src,
@@ -65,12 +69,18 @@ class PrecisionAgent(Agent):
                         note_source="\n".join(inputs.sources)
                         if self.config.pipeline.use_glossary_notes
                         else None,
+                        max_tokens=pipeline.context_budget(0.09),
+                        relevant_source="\n".join(inputs.sources),
                     ),
-                    "chapter_digest": inputs.chapter_digest,
-                    "context": inputs.context,
+                    "chapter_digest": truncate_to_tokens(
+                        inputs.chapter_digest, pipeline.context_budget(0.06)
+                    ),
+                    "context": truncate_to_tokens(inputs.context, pipeline.context_budget(0.04)),
                     "sources": marked_sources(list(inputs.sources), annotations),
                     "annotations": json.loads(prompts.render_annotation_contexts(annotations)),
-                    "next_source": inputs.next_source,
+                    "next_source": truncate_to_tokens(
+                        inputs.next_source, pipeline.context_budget(0.03)
+                    ),
                     "allow_empty_translations": inputs.allow_empty_translations,
                 },
                 ensure_ascii=False,

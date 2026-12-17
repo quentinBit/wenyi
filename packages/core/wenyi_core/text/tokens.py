@@ -42,6 +42,18 @@ def _encode(text: str) -> list[int]:
     return _encoding().encode(text, disallowed_special=())
 
 
+def truncate_to_tokens(text: str, max_tokens: int) -> str:
+    """Return the longest prefix of ``text`` within ``max_tokens`` (0 = no cap).
+
+    Used to bound injected context (synopsis, digest, style) for local models
+    whose context window cannot hold the cloud-sized blocks. A truncated block
+    keeps its head: summaries and style guides front-load their content.
+    """
+    if max_tokens <= 0 or not text or count_tokens(text) <= max_tokens:
+        return text
+    return text[: _prefix_within_tokens(text, max_tokens)].rstrip()
+
+
 def split_balanced_tokens(text: str, max_tokens: int) -> list[str]:
     """Split losslessly into balanced, token-bounded chunks in source order.
 

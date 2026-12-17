@@ -9,6 +9,7 @@ from typing import Any
 
 from ...i18n.metadata import normalize_gender
 from ...models.glossary import TYPE_PERSON, GlossaryTerm
+from ...text.tokens import count_tokens, truncate_to_tokens
 from .base import Agent
 
 
@@ -26,11 +27,31 @@ class Analyzer(Agent):
 
     def analyze(self, sample_text: str, chapter_digests: list[str] | None = None) -> dict[str, Any]:
         """Analyze samples and return type-checked style and character guidance."""
+        pipeline = self.config.pipeline
         system = self.render("analyzer_system", src=self.src, tgt=self.tgt)
-        user = self.render("analyzer_user", src=self.src, tgt=self.tgt, sample=sample_text)
+        user = self.render(
+            "analyzer_user",
+            src=self.src,
+            tgt=self.tgt,
+            sample=truncate_to_tokens(sample_text, pipeline.context_budget(0.18)),
+        )
         if chapter_digests:
+            # Every chapter digest was joined unbounded: on a long book this one
+            # block alone exceeded a local model's whole context window. Keep a
+            # bounded, evenly spread selection when a window is configured.
+            budget = pipeline.context_budget(0.18)
+            digests = chapter_digests
+            if budget:
+                per_digest = max(64, budget // max(1, len(digests)))
+                digests = [truncate_to_tokens(d, per_digest) for d in digests]
+                while digests and count_tokens("\n".join(digests)) > budget:
+                    digests = (
+                        digests[::2]
+                        if len(digests) > 1
+                        else [truncate_to_tokens(digests[0], budget)]
+                    )
             user += "\n\n[Draft chapter digests: factual context, not naming authority]\n"
-            user += "\n".join(f"[{i}] {digest}" for i, digest in enumerate(chapter_digests))
+            user += "\n".join(f"[{i}] {digest}" for i, digest in enumerate(digests))
         # No default: propagate analysis failures for the caller to handle, including preparation failures.
         data = self._ask_json(system, user, operation="analysis.style")
         if not isinstance(data, dict):

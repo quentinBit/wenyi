@@ -14,6 +14,7 @@ from ...llm.json_parser import JsonParseError
 from ...llm.retrying import TruncatedResponseError
 from ...models.glossary import GlossaryTerm
 from ...text.alignment.objects import marked_sources
+from ...text.tokens import truncate_to_tokens
 from . import prompts
 from .base import Agent, Messages
 from .note_tools import batch_note_tools
@@ -117,24 +118,40 @@ class Translator(Agent):
             if self.config.pipeline.use_glossary_notes
             else ""
         )
+        # With a local context window every injected block gets a fraction of
+        # it; the batch budget alone never bounded synopsis, digest, style or
+        # the ever-growing full glossary. No window configured: unchanged.
+        pipeline = self.config.pipeline
         user = self.render(
             "translator_user",
             src=self.src,
             tgt=self.tgt,
-            style=style or "(none)",
-            book_synopsis=book_synopsis or "(none)",
-            glossary=rendering.render_glossary(glossary_terms, source_lang=self.src, genre=genre),
-            glossary_notes=prompts.optional_section(notes),
+            style=truncate_to_tokens(style, pipeline.context_budget(0.05)) or "(none)",
+            book_synopsis=truncate_to_tokens(book_synopsis, pipeline.context_budget(0.06))
+            or "(none)",
+            glossary=rendering.render_glossary(
+                glossary_terms,
+                source_lang=self.src,
+                genre=genre,
+                max_tokens=pipeline.context_budget(0.09),
+                relevant_source="\n".join(sources),
+            ),
+            glossary_notes=prompts.optional_section(
+                truncate_to_tokens(notes, pipeline.context_budget(0.04))
+            ),
             annotation_contexts=prompts.render_annotation_contexts(
                 annotation_contexts or [[] for _ in sources]
             ),
             object_guidance=prompts.optional_section(prompts.protected_object_rules(model_sources)),
-            chapter_digest=chapter_digest or "(none)",
-            context=context or "(none)",
+            chapter_digest=truncate_to_tokens(chapter_digest, pipeline.context_budget(0.06))
+            or "(none)",
+            context=truncate_to_tokens(context, pipeline.context_budget(0.04)) or "(none)",
             n=n,
             n_minus_1=n - 1,
             numbered_source=prompts.numbered(model_sources),
-            next_source=prompts.render_source_reference(next_source),
+            next_source=prompts.render_source_reference(
+                truncate_to_tokens(next_source, pipeline.context_budget(0.03))
+            ),
         )
         tools = (
             batch_note_tools(glossary_terms, "\n".join(sources))

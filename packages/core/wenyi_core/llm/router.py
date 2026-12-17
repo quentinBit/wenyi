@@ -11,6 +11,8 @@ from threading import Lock
 from typing import Any
 from uuid import uuid4
 
+from ..errors import WenyiError
+from ..text.tokens import count_tokens
 from .base import LLMClient, Messages
 from .configuration import LLMConfig
 from .credentials import CredentialRedactor, validate_credential
@@ -34,6 +36,7 @@ class RoutedLLMClient(LLMClient):
         credentials: Mapping[str, str | None] | None = None,
         adapters: Mapping[str, ProviderAdapter] | None = None,
         custom_steps_like: str | None = None,
+        context_window_tokens: int = 0,
     ) -> None:
         """Route registered operations; unregistered ones are errors unless
         ``custom_steps_like`` names the operation whose model serves a caller's own steps.
@@ -41,6 +44,7 @@ class RoutedLLMClient(LLMClient):
         """
         super().__init__()
         self._custom_steps_like = custom_steps_like
+        self._context_window_tokens = context_window_tokens
         self.config = LLMConfig.model_validate(config.model_dump())
         self._credentials = dict(credentials) if credentials is not None else None
         self._redact = None
@@ -171,6 +175,7 @@ class RoutedLLMClient(LLMClient):
         operation = primary.operation
         if max_tokens is not None:
             primary = operation_route(self.config, operation, output_hint=max_tokens)
+        self._check_context_window(messages, primary)
         routes = [
             primary,
             *(
@@ -290,6 +295,32 @@ class RoutedLLMClient(LLMClient):
             if safe_error is not None:
                 raise safe_error from None
         raise RuntimeError("No model route was selected")
+
+    def _check_context_window(self, messages: Messages, route: ResolvedRoute) -> None:
+        """Fail locally, naming the operation, when a request cannot fit.
+
+        Only active with ``pipeline.context_window_tokens`` set (a local
+        model). The estimate uses the shared cl100k_base counter with a
+        safety factor for the model's own tokenizer, plus the configured
+        output cap (or a default reserve) and per-message overhead. Without
+        this, the first sign of trouble is the provider's bare HTTP 400.
+        """
+        window = self._context_window_tokens
+        if not window:
+            return
+        prompt = sum(count_tokens(str(m.get("content", ""))) for m in messages)
+        reserve = route.max_output_tokens or min(2048, window // 8)
+        estimate = int(prompt * 1.15) + reserve + 256
+        if estimate > window:
+            raise WenyiError(
+                f"{route.operation}: estimated {estimate} tokens "
+                f"(prompt ~{prompt} + output reserve {reserve}) exceeds the "
+                f"configured context window of {window} tokens. Lower "
+                "segment.max_tokens_per_batch, set the model's "
+                "max_output_tokens, or raise pipeline.context_window_tokens "
+                "to match the loaded model.",
+                code="context_window_exceeded",
+            )
 
     def _validate_token_reservation(self, route: ResolvedRoute) -> None:
         connection = self.config.providers[route.provider]

@@ -92,7 +92,12 @@ Oversized source and individual digests are split into the fewest chunks that fi
 as evenly as complete Unicode characters permit. Merge groups retain intact digest
 order and count newline separators. Style and glossary context have separate
 4,000- and 6,000-token budgets; prompt instructions and formatting are additional,
-so these are not whole-request context limits. Budget-only changes preserve
+so these are not whole-request context limits. With
+`pipeline.context_window_tokens` set for a local model, every injected block
+(prescan, analysis digests, synopsis/digest/style/glossary in translation,
+review chunks) is instead capped to a fraction of that window, and the router
+rejects a request whose estimate still exceeds it. Unset, requests are
+unchanged. Budget-only changes preserve
 verified complete digests and cached synopses; unfinished chapters use the current
 budgets on retry without discarding other completed work.
 
