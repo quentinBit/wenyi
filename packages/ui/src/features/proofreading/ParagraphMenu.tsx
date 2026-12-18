@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Copy, History, Pencil } from "lucide-react";
+import { Copy, History, Pencil, RotateCcw } from "lucide-react";
 import { toast } from "../../lib/toast";
 import { useI18n } from "../../i18n";
 import { copyText } from "./clipboard";
@@ -19,7 +19,9 @@ export function ParagraphMenu({
   source,
   target,
   disabled,
+  retranslateDisabled,
   onOpen,
+  onRetranslate,
   onClose,
   selectionText,
 }: {
@@ -27,7 +29,9 @@ export function ParagraphMenu({
   source: string;
   target: string | null | undefined;
   disabled: boolean;
+  retranslateDisabled: boolean;
   onOpen: (index: number, view: "edit" | "history" | "precision") => void;
+  onRetranslate: (index: number) => void;
   onClose: () => void;
   selectionText?: () => Promise<string>;
 }) {
@@ -119,6 +123,18 @@ export function ParagraphMenu({
       >
         <Pencil className="h-4 w-4" />
         {t("review.editTranslation")}
+      </button>
+      <button
+        role="menuitem"
+        className={item}
+        disabled={retranslateDisabled || target == null}
+        onClick={() => {
+          close();
+          onRetranslate(anchor.index);
+        }}
+      >
+        <RotateCcw className="h-4 w-4" />
+        {t("review.retranslateSegment")}
       </button>
       <button role="menuitem" className={item} onClick={() => open("history")}>
         <History className="h-4 w-4" />

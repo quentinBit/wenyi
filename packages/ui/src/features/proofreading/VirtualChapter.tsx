@@ -3,6 +3,8 @@ import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { useSearchParams } from "react-router-dom";
 import type { ChapterWindow, ReaderSegment } from "../../api/types";
 import { useI18n } from "../../i18n";
+import { api } from "../../api/client";
+import { toast } from "../../lib/toast";
 import { cn } from "../../lib/utils";
 import { cardSurface } from "../../components/ui/card";
 import { ErrorNotice } from "../../components/ui/data";
@@ -91,6 +93,16 @@ export function VirtualChapter({
   const reader = useChapterWindows(pid, ci, sourceOnly, busy, initial, positions, editor?.segment);
   const active = editor && (reader.byIndex.get(editor.segment.index) || editor.segment);
   const menuSegment = menu && reader.byIndex.get(menu.index);
+  const retranslate = useCallback(async (index: number) => {
+    if (!window.confirm(t("review.retranslateConfirm"))) return;
+    try {
+      await api.retranslateSegment(pid, ci, index);
+      await reader.refresh();
+      toast.success(t("review.retranslateQueued"));
+    } catch {
+      toast.error(t("proofreading.copyFailed"));
+    }
+  }, [pid, ci, reader, t]);
   const openEditor = useCallback((index: number, view: "edit" | "history" | "precision") => {
     const segment = reader.byIndex.get(index);
     if (segment) setEditor({ segment, view });
@@ -146,7 +158,9 @@ export function VirtualChapter({
       </div>
       {!sourceOnly && menu && menuSegment && (
         <ParagraphMenu anchor={menu} source={menuSegment.source} target={menuSegment.target}
-          disabled={readOnly || !!reader.error} onOpen={openEditor} onClose={closeMenu}
+          disabled={readOnly || !!reader.error}
+          retranslateDisabled={readOnly || busy || !!reader.error} onOpen={openEditor}
+          onRetranslate={(index) => void retranslate(index)} onClose={closeMenu}
           selectionText={menu.selectionText} />
       )}
       {!sourceOnly && editor && active && (
