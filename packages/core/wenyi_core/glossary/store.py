@@ -384,6 +384,11 @@ class GlossaryStore:
                     ),
                 )
                 result = "unchanged"
+            elif self._conflict_already_decided(term.source, existing.target, term.target):
+                # The user already rejected this exact candidate for the
+                # established target; extraction re-proposing it in a later
+                # chapter must not reopen the same decision.
+                result = "unchanged"
             else:
                 # Different target: keep the established mapping and record the candidate for human resolution.
                 self._log_conflict(term.source, existing.target, term.target, chapter)
@@ -399,6 +404,16 @@ class GlossaryStore:
             if self._owns_connection:
                 self.conn.rollback()
             raise
+
+    def _conflict_already_decided(self, source, existing_target, proposed_target) -> bool:
+        """True when this candidate was already resolved against, or is open."""
+        row = self.conn.execute(
+            """SELECT 1 FROM term_conflicts
+               WHERE source=? AND existing_target=? AND proposed_target=?
+               LIMIT 1""",
+            (source, existing_target, proposed_target),
+        ).fetchone()
+        return row is not None
 
     def _log_conflict(self, source, existing_target, proposed_target, chapter):
         """Record one candidate-translation conflict within the current transaction."""

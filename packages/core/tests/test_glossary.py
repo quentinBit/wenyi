@@ -160,6 +160,27 @@ class TestGlossary(unittest.TestCase):
         self.assertEqual(term.status, "ok")
         self.assertEqual(self.store.open_conflicts(), [])
 
+    def test_rejected_candidate_does_not_reopen_conflict(self):
+        self.store.upsert_term(GlossaryTerm(source="Name", target="甲"), chapter=0)
+        self.assertEqual(
+            self.store.upsert_term(GlossaryTerm(source="Name", target="乙"), chapter=1),
+            "conflict",
+        )
+        # User keeps the established target.
+        self.assertTrue(self.store.resolve_term("Name", "甲"))
+        self.store.mark_conflicts_resolved("Name")
+        # A later chapter re-proposing the same candidate stays silent.
+        self.assertEqual(
+            self.store.upsert_term(GlossaryTerm(source="Name", target="乙"), chapter=5),
+            "unchanged",
+        )
+        self.assertEqual(self.store.open_conflicts(), [])
+        # A genuinely new candidate still conflicts.
+        self.assertEqual(
+            self.store.upsert_term(GlossaryTerm(source="Name", target="丙"), chapter=6),
+            "conflict",
+        )
+
     def test_concurrent_upserts_make_one_atomic_conflict_decision(self):
         path = os.path.join(self.tmp.name, "concurrent.db")
         initial = GlossaryStore(path)
