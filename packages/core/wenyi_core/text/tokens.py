@@ -54,6 +54,30 @@ def truncate_to_tokens(text: str, max_tokens: int) -> str:
     return text[: _prefix_within_tokens(text, max_tokens)].rstrip()
 
 
+def chunk_text_pairs(pairs: list[tuple[str, str]], max_tokens: int) -> list[tuple[str, str]]:
+    """Join source/target pairs into chunks bounded by their combined tokens.
+
+    Chapter-end glossary extraction otherwise sends the whole chapter's
+    source and target in one request, which dwarfs a local context window
+    even when every translation batch fit. ``max_tokens`` 0 keeps one chunk.
+    """
+    if max_tokens <= 0:
+        return [("\n".join(a for a, _ in pairs), "\n".join(b for _, b in pairs))]
+    chunks: list[tuple[str, str]] = []
+    current: list[tuple[str, str]] = []
+    used = 0
+    for source, target in pairs:
+        cost = count_tokens(source) + count_tokens(target) + 2
+        if current and used + cost > max_tokens:
+            chunks.append(("\n".join(a for a, _ in current), "\n".join(b for _, b in current)))
+            current, used = [], 0
+        current.append((source, target))
+        used += cost
+    if current:
+        chunks.append(("\n".join(a for a, _ in current), "\n".join(b for _, b in current)))
+    return chunks
+
+
 def split_balanced_tokens(text: str, max_tokens: int) -> list[str]:
     """Split losslessly into balanced, token-bounded chunks in source order.
 

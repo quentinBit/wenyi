@@ -134,3 +134,14 @@ def test_router_rejects_oversized_request_naming_operation():
         [{"role": "user", "content": "word " * 30000}],
         operation="translation.body",
     )
+
+
+def test_chapter_extraction_chunks_fit_local_window():
+    from wenyi_core.text.tokens import chunk_text_pairs
+
+    pairs = [("source " * 400, "译文 " * 400) for _ in range(80)]
+    chunks = chunk_text_pairs(pairs, int(WINDOW * 0.35))
+    assert len(chunks) > 1
+    for source, target in chunks:
+        assert count_tokens(source) + count_tokens(target) <= int(WINDOW * 0.35) + 900
+    assert chunk_text_pairs(pairs, 0)[0][0].count("source") == 80 * 400

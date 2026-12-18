@@ -201,6 +201,43 @@ def edit_segment(pid: str, ci: int, seg_idx: int, body: SegmentEdit) -> dict:
     return {"ok": True, "index": seg_idx}
 
 
+@router.post("/{ci}/segments/{seg_idx}/retranslate")
+def retranslate_segment(pid: str, ci: int, seg_idx: int) -> dict:
+    """Clear one segment's target so the next translation resume redoes it.
+
+    A truncated or garbled paragraph otherwise has no repair path short of
+    hand-editing or redoing the book: completed targets are never
+    retranslated. Clearing only this segment keeps every other saved
+    translation; resume batches split done/pending, so neighbours are not
+    retranslated either. The cleared text stays in revision history.
+    """
+    with project_write(pid) as (_project, storage):
+        if not storage.exists():
+            raise HTTPException(409, "Prepare the book before retranslating")
+        try:
+            chapter = storage.load_chapter(ci)
+        except (KeyError, FileNotFoundError):
+            raise ApiError(CHAPTER_NOT_FOUND, 404, "chapter not found") from None
+        segment = next((item for item in chapter.segments if item.index == seg_idx), None)
+        if segment is None:
+            raise ApiError(SEGMENT_NOT_FOUND, 404, "segment not found")
+        if segment.target is None:
+            return {"ok": True, "index": seg_idx, "already_pending": True}
+        segment.target = None
+        segment.target_before_polish = None
+        chapter.meta.pop("review_passed", None)
+        chapter.meta["review_invalidated_at"] = datetime.now(timezone.utc).isoformat()
+        with storage.state_lock():
+            storage.save_chapter(chapter, revision_kind="manual")
+            storage.set_chapter_status(ci, "pending")
+            storage.log_event(
+                "segment_retranslate_requested",
+                chapter=ci,
+                index=seg_idx,
+            )
+    return {"ok": True, "index": seg_idx}
+
+
 @router.get("/{ci}/segments/{seg_idx}/history", response_model=list[SegmentRevision])
 def segment_history(pid: str, ci: int, seg_idx: int) -> list[dict]:
     project = require_project(pid)

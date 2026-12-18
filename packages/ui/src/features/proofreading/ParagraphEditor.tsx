@@ -85,6 +85,14 @@ export function ParagraphEditor({
     },
   });
   const stale = segment.target !== baseline;
+  const retranslate = useMutation({
+    mutationFn: () => api.retranslateSegment(pid, chapterIndex, segment.index),
+    onSuccess: async () => {
+      await refresh();
+      toast.success(t("review.retranslateQueued"));
+      onClose();
+    },
+  });
   const disabled = readOnly || segment.target == null || save.isPending;
   useLayoutEffect(() => {
     const element = dialog.current!;
@@ -311,6 +319,17 @@ export function ParagraphEditor({
           <p className="mr-auto text-xs text-muted-foreground">
             {t("proofreading.unsavedChanges")}
           </p>
+        )}
+        {view === "edit" && segment.target != null && (
+          <Button
+            variant="outline"
+            disabled={readOnly || busy || save.isPending || retranslate.isPending}
+            onClick={() => {
+              if (window.confirm(t("review.retranslateConfirm"))) retranslate.mutate();
+            }}
+          >
+            {t("review.retranslateSegment")}
+          </Button>
         )}
         <Button variant="outline" disabled={save.isPending} onClick={close}>
           {t("common.close")}

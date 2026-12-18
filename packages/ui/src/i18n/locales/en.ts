@@ -487,6 +487,11 @@ const en = {
   "review.editTranslation": "Edit translation",
   "common.saving": "Saving…",
   "review.saveTranslation": "Save translation",
+  "review.retranslateSegment": "Retranslate this paragraph",
+  "review.retranslateConfirm":
+    "Clear this paragraph's translation? It will be retranslated when the translation task resumes. The current text stays in revision history.",
+  "review.retranslateQueued":
+    "Translation cleared. Resume the translation task to retranslate this paragraph.",
   "review.emptyTranslationClickToEdit": "(Empty translation — click to edit)",
   "review.reviewing": "Reviewing",
   "providerSettings.apiProvidersModels": "API providers & models",

@@ -467,6 +467,10 @@ const zhCN = {
   "review.editTranslation": "编辑译文",
   "common.saving": "保存中…",
   "review.saveTranslation": "保存译文",
+  "review.retranslateSegment": "重新翻译此段",
+  "review.retranslateConfirm":
+    "清除此段译文？恢复翻译任务后将重新翻译这一段，当前译文保留在修改记录中。",
+  "review.retranslateQueued": "已清除此段译文，恢复翻译任务后将重新翻译。",
   "review.emptyTranslationClickToEdit": "（空译文，点击编辑）",
   "review.reviewing": "审校中",
   "providerSettings.apiProvidersModels": "API 供应商与模型",

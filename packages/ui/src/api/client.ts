@@ -206,6 +206,11 @@ export const api = {
         body: JSON.stringify({ target, expected_target: expectedTarget }),
       },
     ),
+  retranslateSegment: (pid: string, ci: number, segIdx: number) =>
+    request<{ ok: boolean }>(
+      `/projects/${pid}/review/${ci}/segments/${segIdx}/retranslate`,
+      { method: "POST" },
+    ),
   runAiReview: (pid: string) =>
     request<JobEnqueued>(`/projects/${pid}/review/run`, {
       method: "POST",
