@@ -22,7 +22,7 @@ from wenyi_core.glossary import GlossaryStore
 from wenyi_core.models import Chapter, GlossaryTerm, Segment
 from wenyi_core.models.contexts import annotation_contexts_for_segments
 from wenyi_core.storage import STATUS_DONE, Storage
-from wenyi_core.text.tokens import render_recent_translations
+from wenyi_core.text.tokens import count_tokens, render_recent_translations
 
 from ..annotate.docx_styles import DocxStyleService
 from .babeldoc_context import BabeldocContext
@@ -34,6 +34,28 @@ from .translation_batch import BatchPlan, BatchResult, TranslationBatchExecutor,
 if TYPE_CHECKING:
     from ..annotate.annotations import AnnotationService
     from ..run.runtime import PipelineRuntime
+
+
+def _extraction_groups(segments: list[Segment], budget: int) -> list[list[Segment]]:
+    """Split segments into consecutive groups of about ``budget`` source+target tokens.
+
+    ``budget`` 0 (no local context window) keeps everything in one group.
+    """
+    if budget <= 0 or not segments:
+        return [segments]
+    groups: list[list[Segment]] = []
+    current: list[Segment] = []
+    used = 0
+    for segment in segments:
+        cost = count_tokens(segment.source) + count_tokens(segment.target or "")
+        if current and used + cost > budget:
+            groups.append(current)
+            current, used = [], 0
+        current.append(segment)
+        used += cost
+    if current:
+        groups.append(current)
+    return groups
 
 
 @dataclass
@@ -452,16 +474,24 @@ class TranslationService:
         the stable glossary after the entire book finishes translating.
         """
         store, ci = run.store, run.chapter.index
-        summary = self._runtime.extractor.extract_and_store(
-            run.glossary,
-            "\n".join(s.source for s in run.segments),
-            "\n".join(s.target or "" for s in run.segments),
-            ci,
-            history=run.history.values(),
-            before=(ci, len(run.segments)),
-            source_corpus=run.source_corpus,
-            admit=run.notes.admit if run.notes is not None else None,
-        )
+        # A whole chapter can be tens of thousands of tokens. With a local context window
+        # configured, extract from consecutive slices that each fit; otherwise one request.
+        pipeline = self._runtime.config.pipeline
+        groups = _extraction_groups(run.segments, pipeline.context_budget(0.35))
+        summary: dict[str, int] = {}
+        for group in groups:
+            part = self._runtime.extractor.extract_and_store(
+                run.glossary,
+                "\n".join(s.source for s in group),
+                "\n".join(s.target or "" for s in group),
+                ci,
+                history=run.history.values(),
+                before=(ci, len(run.segments)),
+                source_corpus=run.source_corpus,
+                admit=run.notes.admit if run.notes is not None else None,
+            )
+            for key, value in part.items():
+                summary[key] = summary.get(key, 0) + value
         if run.notes is not None:
             run.notes.maintain(ci, 0, run.segments, exclude=run.noted)
         store.log_event("chapter_glossary_extracted", chapter=ci, summary=summary)
