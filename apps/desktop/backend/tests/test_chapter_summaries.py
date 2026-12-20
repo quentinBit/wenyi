@@ -53,6 +53,7 @@ def _expected(count):
             # Headings are translated, so they count; blank sources do not.
             "word_count": 3,
             "target_word_count": 2 if index == 1 else 0,
+            "skip_translation": False,
         }
         for index in range(count)
     ]
