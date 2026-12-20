@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import cast
 
 from fastapi import APIRouter, HTTPException
+from wenyi_core.models.document import SKIP_META_KEY
 
 from ..context import BackendStorage, current_context
 from ..errors import CHAPTER_NOT_FOUND, SEGMENT_NOT_FOUND, ApiError
@@ -269,6 +270,17 @@ def skip_chapter(pid: str, ci: int, body: dict) -> dict:
         except (KeyError, FileNotFoundError):
             raise ApiError(CHAPTER_NOT_FOUND, 404, "chapter not found") from None
         chapter.meta["skip_translation"] = skip
+        # Also mark the segments themselves, the mechanism the pipeline
+        # already honours: text_segments then excludes them, so progress
+        # totals, the source corpus, glossary extraction, annotation
+        # repair and chapter-title translation all leave the chapter
+        # alone, not just the pending-chapter list. Translated segments
+        # keep their targets either way.
+        for segment in chapter.segments:
+            if skip and segment.target is None and segment.source.strip():
+                segment.meta[SKIP_META_KEY] = True
+            elif not skip:
+                segment.meta.pop(SKIP_META_KEY, None)
         with storage.state_lock():
             storage.save_chapter(chapter)
             if skip:
