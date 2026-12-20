@@ -12,7 +12,7 @@ from wenyi_core.models.document import SKIP_META_KEY
 
 from ..context import BackendStorage, current_context
 from ..errors import CHAPTER_NOT_FOUND, SEGMENT_NOT_FOUND, ApiError
-from ..review_presentation import review_items
+from ..review_presentation import adopt_all_suggestions, review_items
 from ..schemas import (
     ChapterSegments,
     JobEnqueued,
@@ -155,6 +155,20 @@ def get_run(pid: str, rid: str) -> dict:
         )
     _reconcile_running(pid, [run])
     return run
+
+
+@router.post("/runs/{rid}/adopt-all")
+def adopt_all_review_suggestions(pid: str, rid: str) -> dict:
+    with project_write(pid) as (_project, storage):
+        if not storage.exists():
+            raise HTTPException(409, "Prepare the book before adopting review suggestions")
+        run = _review_run(storage, rid)
+        return adopt_all_suggestions(
+            storage,
+            rid,
+            run,
+            manual_edited=_manual_edit_checker(storage, run.get("created_at")),
+        )
 
 
 @router.get("/{ci}", response_model=ChapterSegments)

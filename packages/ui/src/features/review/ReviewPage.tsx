@@ -119,9 +119,44 @@ function ReviewWorkbench({ pid }: { pid: string }) {
       toast.success(t("review.wholeBookReviewSubmitted"));
     },
   });
+  const adoptAll = useMutation({
+    mutationFn: () => api.adoptAllReviewSuggestions(pid, rid!),
+    onSuccess: (result) => {
+      for (const key of ["review-run", "review-runs", "chapters"])
+        qc.invalidateQueries({ queryKey: [key, pid] });
+      toast.success(
+        t("review.adoptAllDone", {
+          adopted: result.adopted,
+          skipped: result.skipped,
+          none: result.no_suggestion,
+        }),
+      );
+    },
+    onError: () => toast.error(t("common.failed")),
+  });
   const translated =
     !!chapters.data?.length && chapters.data.every((c) => c.status === "done");
   const items = run.data?.items || [];
+  // Mirror the backend rule so the confirm dialog shows honest counts:
+  // pending/failed items whose change carries a suggested text for the
+  // same paragraph. One winner per paragraph, opinion-only items excluded.
+  const adoptable = new Set<string>();
+  let opinionOnly = 0;
+  for (const item of items) {
+    if (item.status !== "pending" && item.status !== "failed") continue;
+    const loc = item.location;
+    const has = (item.changes || []).some(
+      (change) =>
+        !!loc &&
+        typeof change.suggested_target === "string" &&
+        !!change.suggested_target.trim() &&
+        change.chapter === loc.chapter &&
+        change.index === loc.text_index &&
+        change.suggested_target !== loc.current_target,
+    );
+    if (has && loc) adoptable.add(`${loc.chapter}:${loc.segment_index}`);
+    else opinionOnly += 1;
+  }
   const date = run.data?.created_at
     ? new Date(run.data.created_at).toLocaleString(locale)
     : undefined;
@@ -169,6 +204,26 @@ function ReviewWorkbench({ pid }: { pid: string }) {
                   </SelectItem>
                 ))}
               </Select>
+            )}
+            {!historical && !busy && !active && adoptable.size > 0 && (
+              <Button
+                variant="outline"
+                aria-busy={adoptAll.isPending || undefined}
+                disabled={adoptAll.isPending}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      t("review.adoptAllConfirm", {
+                        count: adoptable.size,
+                        none: opinionOnly,
+                      }),
+                    )
+                  )
+                    adoptAll.mutate();
+                }}
+              >
+                {t("review.adoptAllSuggestions", { count: adoptable.size })}
+              </Button>
             )}
             {!historical &&
               !busy &&

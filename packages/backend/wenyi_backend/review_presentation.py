@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from datetime import datetime, timezone
 from typing import Any
 
 from wenyi_core.review.models import integer_index
@@ -183,3 +184,101 @@ def review_items(
                 )
             )
     return items
+
+
+def adopt_all_suggestions(storage, rid: str, run: dict, manual_edited=None) -> dict:
+    """Force-adopt every pending/failed suggestion that carries a target text.
+
+    Autofix only publishes revisions that pass blind recheck; the rest stay
+    pending for a human. This is the human's explicit override: write every
+    suggested_target that still matches its paragraph, through the same
+    guarded path as a manual edit (expected-target check, revision history).
+    Opinion-only items (no suggested_target) are counted and left alone.
+    Paragraphs hand-edited after the review started already read as fixed
+    in review_items, so they are never overwritten here.
+    """
+    items = review_items(storage, rid, run["result"], run["autofix"], manual_edited=manual_edited)
+    # One winner per paragraph: changes are already net per paragraph, but
+    # several items can point at the same segment; the last suggestion wins
+    # and earlier ones are reported as superseded instead of overwriting.
+    winners: dict[tuple[int, int], dict] = {}
+    skipped: list[dict] = []
+    no_suggestion = 0
+    for item in items:
+        if item["status"] not in {"pending", "failed"}:
+            continue
+        location = item.get("location")
+        candidates = [
+            change
+            for change in item.get("changes") or []
+            if isinstance(change, dict)
+            and isinstance(change.get("suggested_target"), str)
+            and change["suggested_target"].strip()
+            and location is not None
+            and change.get("chapter") == location["chapter"]
+            and change.get("index") == location["text_index"]
+            and change["suggested_target"] != location.get("current_target")
+        ]
+        if not candidates:
+            no_suggestion += 1
+            continue
+        change = candidates[-1]
+        key = (location["chapter"], location["segment_index"])
+        if key in winners:
+            skipped.append({"chapter": key[0], "segment_index": key[1], "reason": "superseded"})
+        winners[key] = {
+            "expected": location.get("current_target"),
+            "target": change["suggested_target"],
+        }
+
+    adopted: list[dict] = []
+    by_chapter: dict[int, list[tuple[int, dict]]] = {}
+    for (ci, seg_idx), plan in sorted(winners.items()):
+        by_chapter.setdefault(ci, []).append((seg_idx, plan))
+    for ci, plans in by_chapter.items():
+        try:
+            chapter = storage.load_chapter(ci)
+        except (KeyError, FileNotFoundError):
+            skipped.extend(
+                {"chapter": ci, "segment_index": seg, "reason": "chapter_not_found"}
+                for seg, _ in plans
+            )
+            continue
+        changed = False
+        for seg_idx, plan in plans:
+            segment = next((s for s in chapter.segments if s.index == seg_idx), None)
+            if segment is None:
+                skipped.append(
+                    {"chapter": ci, "segment_index": seg_idx, "reason": "segment_not_found"}
+                )
+                continue
+            if segment.target != plan["expected"]:
+                # Changed since the review snapshot: never clobber it.
+                skipped.append(
+                    {"chapter": ci, "segment_index": seg_idx, "reason": "target_changed"}
+                )
+                continue
+            segment.target = plan["target"]
+            changed = True
+            adopted.append({"chapter": ci, "segment_index": seg_idx})
+        if changed:
+            chapter.meta.pop("review_passed", None)
+            chapter.meta["review_invalidated_at"] = datetime.now(timezone.utc).isoformat()
+            with storage.state_lock():
+                storage.save_chapter(chapter, revision_kind="manual")
+                storage.log_event(
+                    "review_suggestions_bulk_adopted",
+                    chapter=ci,
+                    review_id=rid,
+                    segments=[
+                        entry["segment_index"] for entry in adopted if entry["chapter"] == ci
+                    ],
+                )
+    return {
+        "ok": True,
+        "adopted": len(adopted),
+        "skipped": len(skipped),
+        "no_suggestion": no_suggestion,
+        "adopted_items": adopted,
+        "skipped_items": skipped,
+    }

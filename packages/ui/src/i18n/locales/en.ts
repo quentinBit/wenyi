@@ -420,6 +420,11 @@ const en = {
   "review.typeOther": "Review issue",
   "review.wholeBookReviewSubmitted": "Whole-book review submitted",
   "review.runWholeBookReview": "Run whole-book review",
+  "review.adoptAllSuggestions": "Adopt all suggestions ({count})",
+  "review.adoptAllConfirm":
+    "Adopt {count} suggested revisions into the translation? {none} opinion-only items without a suggested text stay untouched. Replaced paragraphs keep their old text in revision history, so this can be undone paragraph by paragraph.",
+  "review.adoptAllDone":
+    "Adopted {adopted}, skipped {skipped}, {none} items had no suggested text.",
   "review.wholeBookReviewIsAvailableOnceAll":
     "Complete all chapter translations before running review.",
   "review.noReviewYet": "No review yet",

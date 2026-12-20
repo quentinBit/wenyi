@@ -403,6 +403,11 @@ const zhCN = {
   "review.typeOther": "审校问题",
   "review.wholeBookReviewSubmitted": "全书审校已提交",
   "review.runWholeBookReview": "运行全书审校",
+  "review.adoptAllSuggestions": "批量采纳全部建议（{count}）",
+  "review.adoptAllConfirm":
+    "将 {count} 条建议修订写入译文？另有 {none} 条纯意见项没有建议译文，不会改动。被取代的段落旧译文保留在改动记录里，可逐段回退。",
+  "review.adoptAllDone":
+    "已采纳 {adopted} 条，跳过 {skipped} 条，{none} 条无建议译文未改动。",
   "review.wholeBookReviewIsAvailableOnceAll": "完成全部章节翻译后可审校。",
   "review.noReviewYet": "尚未审校",
   "proofreading.savedParagraphs": "已保存 {done} / {total} 段",
