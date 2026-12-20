@@ -868,6 +868,7 @@ class SqliteStorage:
                         "status": entry.get("status") or STATUS_PENDING,
                         "word_count": count,
                         "target_word_count": translated,
+                        "skip_translation": bool(meta.get("skip_translation")),
                         "meta": meta,
                     }
 

@@ -468,6 +468,12 @@ const zhCN = {
   "common.saving": "保存中…",
   "review.saveTranslation": "保存译文",
   "review.retranslateSegment": "重新翻译此段",
+  "review.skipChapter": "跳过本章翻译",
+  "review.unskipChapter": "取消跳过本章",
+  "review.skipChapterConfirm":
+    "跳过本章翻译？导出时保留原文，不产生术语，也不参加全书审校。之后可以取消跳过。",
+  "review.chapterSkipped": "本章将跳过翻译。",
+  "review.chapterUnskipped": "已取消跳过，恢复翻译时将译本章。",
   "review.retranslateConfirm":
     "清除此段译文？恢复翻译任务后将重新翻译这一段，当前译文保留在修改记录中。",
   "review.retranslateQueued": "已清除此段译文，恢复翻译任务后将重新翻译。",

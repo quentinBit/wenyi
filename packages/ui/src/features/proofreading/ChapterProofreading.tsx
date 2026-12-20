@@ -1,5 +1,7 @@
 import { Link, useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "../../lib/toast";
 import { useI18n } from "../../i18n";
 import { api } from "../../api/client";
 import type { ChapterSummary } from "../../api/types";
@@ -41,6 +43,17 @@ export function ChapterProofreading({
   const previous = current > 0 ? chapters[current - 1] : undefined;
   const next = current >= 0 ? chapters[current + 1] : undefined;
   const summary = chapters[current];
+  const qc = useQueryClient();
+  const [skipOverride, setSkipOverride] = useState<boolean | null>(null);
+  const skipped = skipOverride ?? summary?.skip_translation ?? false;
+  const toggleSkip = useMutation({
+    mutationFn: () => api.skipChapter(pid, index, !skipped),
+    onSuccess: async (result) => {
+      setSkipOverride(result.skip_translation);
+      await qc.invalidateQueries();
+      toast.success(t(result.skip_translation ? "review.chapterSkipped" : "review.chapterUnskipped"));
+    },
+  });
   return (
     <>
       <PageHeader title={t("review.manualProofreading", {
@@ -54,6 +67,15 @@ export function ChapterProofreading({
           {previous && <Link to={`/projects/${pid}/proofreading/${previous.index}`}>
             <Button variant="outline">{t("review.previousChapter")}</Button>
           </Link>}
+          <Button
+            variant="outline"
+            disabled={readOnly || busy || toggleSkip.isPending}
+            onClick={() => {
+              if (skipped || window.confirm(t("review.skipChapterConfirm"))) toggleSkip.mutate();
+            }}
+          >
+            {t(skipped ? "review.unskipChapter" : "review.skipChapter")}
+          </Button>
           {next && <Link to={`/projects/${pid}/proofreading/${next.index}`}>
             <Button variant="outline">{t("review.nextChapter")}</Button>
           </Link>}

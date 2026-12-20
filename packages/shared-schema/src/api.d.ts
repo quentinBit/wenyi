@@ -1066,6 +1066,11 @@ export interface components {
              * @default 0
              */
             target_word_count: number;
+            /**
+             * Skip Translation
+             * @default false
+             */
+            skip_translation: boolean;
         };
         /** ChapterTitleOut */
         ChapterTitleOut: {

@@ -488,6 +488,12 @@ const en = {
   "common.saving": "Saving…",
   "review.saveTranslation": "Save translation",
   "review.retranslateSegment": "Retranslate this paragraph",
+  "review.skipChapter": "Skip this chapter",
+  "review.unskipChapter": "Unskip this chapter",
+  "review.skipChapterConfirm":
+    "Skip translating this chapter? It keeps the original text on export, adds no glossary terms, and is excluded from review. You can unskip it later.",
+  "review.chapterSkipped": "Chapter will be skipped.",
+  "review.chapterUnskipped": "Chapter will be translated on resume.",
   "review.retranslateConfirm":
     "Clear this paragraph's translation? It will be retranslated when the translation task resumes. The current text stays in revision history.",
   "review.retranslateQueued":

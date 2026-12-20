@@ -106,6 +106,7 @@ class ChapterSummary(BaseModel):
     status: str = "pending"
     word_count: int = 0
     target_word_count: int = 0
+    skip_translation: bool = False
 
 
 class ChapterTitleUpdate(RequestModel):

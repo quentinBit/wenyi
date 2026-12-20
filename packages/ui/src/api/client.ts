@@ -206,6 +206,11 @@ export const api = {
         body: JSON.stringify({ target, expected_target: expectedTarget }),
       },
     ),
+  skipChapter: (pid: string, ci: number, skip: boolean) =>
+    request<{ ok: boolean; skip_translation: boolean }>(
+      `/projects/${pid}/review/${ci}/skip`,
+      { method: "POST", body: JSON.stringify({ skip }) },
+    ),
   retranslateSegment: (pid: string, ci: number, segIdx: number) =>
     request<{ ok: boolean }>(
       `/projects/${pid}/review/${ci}/segments/${segIdx}/retranslate`,

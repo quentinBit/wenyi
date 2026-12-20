@@ -252,6 +252,33 @@ def segment_history(pid: str, ci: int, seg_idx: int) -> list[dict]:
         storage.close()
 
 
+@router.post("/{ci}/skip")
+def skip_chapter(pid: str, ci: int, body: dict) -> dict:
+    """Mark a chapter as not to translate (references, appendices, indexes).
+
+    Skipped chapters keep their source text on export, produce no glossary
+    terms, and are excluded from whole-book review. Unskipping returns an
+    unfinished chapter to pending so translation resumes into it.
+    """
+    skip = bool(body.get("skip", True))
+    with project_write(pid) as (_project, storage):
+        if not storage.exists():
+            raise HTTPException(409, "Prepare the book before skipping chapters")
+        try:
+            chapter = storage.load_chapter(ci)
+        except (KeyError, FileNotFoundError):
+            raise ApiError(CHAPTER_NOT_FOUND, 404, "chapter not found") from None
+        chapter.meta["skip_translation"] = skip
+        with storage.state_lock():
+            storage.save_chapter(chapter)
+            if skip:
+                storage.set_chapter_status(ci, "done")
+            elif any(segment.target is None for segment in chapter.text_segments):
+                storage.set_chapter_status(ci, "pending")
+            storage.log_event("chapter_skip_changed", chapter=ci, skip=skip)
+    return {"ok": True, "chapter": ci, "skip_translation": skip}
+
+
 @router.post("/{ci}/complete")
 def mark_reviewed(pid: str, ci: int) -> dict:
     with project_write(pid) as (_project, storage):

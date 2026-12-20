@@ -156,6 +156,7 @@ class ReviewService:
             loaded.append(store.load_chapter(item["index"]))
             if progress:
                 progress(position, len(chapter_rows), "progress.stage.reviewChapters")
+        loaded = [c for c in loaded if not c.meta.get("skip_translation")]
         total = sum(len(chapter.text_segments) for chapter in loaded)
         if progress:
             progress(0, 0, "progress.stage.reviewCheckpoint")
