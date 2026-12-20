@@ -64,7 +64,7 @@ def test_adopts_pending_suggestion_and_counts_opinion_only():
     assert result["skipped"] == 0
     assert chapter.segments[0].target == "克里亞縣令"
     assert chapter.segments[1].target == "舊譯文"
-    assert saved == ["manual"]
+    assert saved == [None]  # not "manual": must not read as a hand edit
     assert events[0][0] == "review_suggestions_bulk_adopted"
 
 

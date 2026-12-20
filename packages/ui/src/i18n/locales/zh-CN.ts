@@ -408,7 +408,7 @@ const zhCN = {
     "将 {count} 条建议修订写入译文？另有 {none} 条纯意见项没有建议译文，不会改动。被取代的段落旧译文保留在改动记录里，可逐段回退。",
   "review.forceFixRemaining": "AI 修復全部剩餘問題（{count}）",
   "review.forceFixConfirm":
-    "讓 AI 逐段修復剩餘 {count} 條純意見問題？每段調用一次模型，作為後台任務運行。修不乾淨的會留待你裁決。被取代的段落舊譯文保留在改動記錄里，可逐段回退。",
+    "建議先點「批量採納全部建議」，再讓 AI 逐段修復剩餘 {count} 條純意見問題？每段調用一次模型，作為後台任務運行。修不乾淨的會留待你裁決。被取代的段落舊譯文保留在改動記錄里，可逐段回退。",
   "review.forceFixSubmitted": "AI 強制修復已提交；模稜兩可的會留待裁決。",
   "review.adoptAllDone":
     "已采纳 {adopted} 条，跳过 {skipped} 条，{none} 条无建议译文未改动。",

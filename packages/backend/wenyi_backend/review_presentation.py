@@ -265,7 +265,13 @@ def adopt_all_suggestions(storage, rid: str, run: dict, manual_edited=None) -> d
             chapter.meta.pop("review_passed", None)
             chapter.meta["review_invalidated_at"] = datetime.now(timezone.utc).isoformat()
             with storage.state_lock():
-                storage.save_chapter(chapter, revision_kind="manual")
+                # Not revision_kind="manual": that reads as a hand edit, which
+                # would mark opinion-only items on the same paragraphs fixed
+                # and make the force-fix pass skip them unaddressed. The
+                # revision is still recorded (kind "update"); the event log
+                # below carries the provenance. Run adopt-all before force-fix
+                # so the model then works on the adopted text.
+                storage.save_chapter(chapter)
                 storage.log_event(
                     "review_suggestions_bulk_adopted",
                     chapter=ci,

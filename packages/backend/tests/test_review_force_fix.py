@@ -60,7 +60,7 @@ def test_fixes_opinion_only_issue_and_writes_back():
     result = force_fix_remaining(storage, "review-x", run, fixer)
     assert result["fixed"] == 1 and result["ambiguous"] == 0
     assert chapter.segments[0].target == "克里亞縣令"
-    assert saved == ["manual"]
+    assert saved == [None]  # not "manual": must not read as a hand edit
     assert events[0][0] == "review_force_fixed"
 
 
@@ -108,3 +108,45 @@ def test_hand_edited_paragraph_is_left_alone():
     assert result["fixed"] == 0
     assert chapter.segments[0].target == "人工改過的譯文"
     assert saved == []
+
+
+def test_finished_chapter_is_saved_before_next_chapter_starts():
+    # A thousand-issue local run must not lose finished chapters if it is
+    # interrupted: chapter 0 is on disk before the model is called for ch. 1.
+    chapters = {
+        ci: Chapter(
+            index=ci,
+            title=f"Ch {ci}",
+            segments=[Segment(index=0, source="Source", target="舊譯文")],
+        )
+        for ci in (0, 1)
+    }
+    order = []
+
+    @contextmanager
+    def state_lock():
+        yield
+
+    storage = SimpleNamespace(
+        load_chapter=lambda index: chapters[index],
+        read_artifact=lambda key: None,
+        load_segment_history=lambda ci, seg: [],
+        save_chapter=lambda ch, revision_kind=None: order.append(("save", ch.index)),
+        log_event=lambda name, **kw: None,
+        state_lock=state_lock,
+    )
+    run = run_with(
+        [
+            {"issue_key": "a", "chapter": 0, "index": 0, "detail": "問題一"},
+            {"issue_key": "b", "chapter": 1, "index": 0, "detail": "問題二"},
+        ]
+    )
+
+    class OrderFixer(FakeFixer):
+        def propose(self, round_number, ref, chapter, index, source, current, issues, **kw):
+            order.append(("fix", chapter))
+            return super().propose(round_number, ref, chapter, index, source, current, issues, **kw)
+
+    result = force_fix_remaining(storage, "review-x", run, OrderFixer(lambda i, c, x: "新譯文"))
+    assert result["fixed"] == 2
+    assert order == [("fix", 0), ("save", 0), ("fix", 1), ("save", 1)]

@@ -130,7 +130,31 @@ def force_fix_remaining(
     total = len(groups)
     chapters: dict[int, Any] = {}
     dirty: set[int] = set()
+
+    def flush(before: int | None = None) -> None:
+        # Save each finished chapter as the pass moves past it: a local-model
+        # run over a thousand issues takes a long time, and an interruption
+        # must not lose every chapter already fixed. Not
+        # revision_kind="manual" either — that reads as a hand edit and would
+        # mark still-pending suggestion items on these paragraphs fixed, so
+        # a later adopt-all would skip them. History is still recorded
+        # (kind "update"); the event log carries the provenance.
+        for done_ci in sorted(c for c in dirty if before is None or c < before):
+            chapter = chapters[done_ci]
+            chapter.meta.pop("review_passed", None)
+            chapter.meta["review_invalidated_at"] = datetime.now(timezone.utc).isoformat()
+            with storage.state_lock():
+                storage.save_chapter(chapter)
+                storage.log_event(
+                    "review_force_fixed",
+                    chapter=done_ci,
+                    review_id=rid,
+                    segments=[e["segment_index"] for e in fixed if e["chapter"] == done_ci],
+                )
+            dirty.discard(done_ci)
+
     for done, ((ci, seg_idx), group) in enumerate(sorted(groups.items()), start=1):
+        flush(before=ci)
         if progress is not None:
             progress(done - 1, total, "progress.stage.forceFixingReview")
         location = group["location"]
@@ -191,19 +215,7 @@ def force_fix_remaining(
         fixed.append({"chapter": ci, "segment_index": seg_idx, "issues": len(group["issues"])})
     if progress is not None:
         progress(total, total, "progress.stage.forceFixingReview")
-
-    for ci in sorted(dirty):
-        chapter = chapters[ci]
-        chapter.meta.pop("review_passed", None)
-        chapter.meta["review_invalidated_at"] = datetime.now(timezone.utc).isoformat()
-        with storage.state_lock():
-            storage.save_chapter(chapter, revision_kind="manual")
-            storage.log_event(
-                "review_force_fixed",
-                chapter=ci,
-                review_id=rid,
-                segments=[e["segment_index"] for e in fixed if e["chapter"] == ci],
-            )
+    flush()
     return {
         "ok": True,
         "fixed": len(fixed),

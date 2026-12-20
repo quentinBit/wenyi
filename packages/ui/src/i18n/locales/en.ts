@@ -425,7 +425,7 @@ const en = {
     "Adopt {count} suggested revisions into the translation? {none} opinion-only items without a suggested text stay untouched. Replaced paragraphs keep their old text in revision history, so this can be undone paragraph by paragraph.",
   "review.forceFixRemaining": "AI-fix remaining issues ({count})",
   "review.forceFixConfirm":
-    "Let the AI fix the {count} remaining opinion-only issues paragraph by paragraph? This calls the model once per paragraph and runs as a background task. Anything it cannot fix cleanly stays pending for your judgement. Replaced paragraphs keep their old text in revision history.",
+    "Adopt all suggestions first, then let the AI fix the {count} remaining opinion-only issues paragraph by paragraph? This calls the model once per paragraph and runs as a background task. Anything it cannot fix cleanly stays pending for your judgement. Replaced paragraphs keep their old text in revision history.",
   "review.forceFixSubmitted": "AI force-fix submitted; ambiguous items will stay pending.",
   "review.adoptAllDone":
     "Adopted {adopted}, skipped {skipped}, {none} items had no suggested text.",
