@@ -218,7 +218,12 @@ class Translator(ModelStep):
         if not titles:
             return []
         agent = self._agents[1]
-        terms = rendering.render_glossary(term_list(glossary), source_lang=agent.src)
+        terms = rendering.render_glossary(
+            term_list(glossary),
+            source_lang=agent.src,
+            max_tokens=agent.config.pipeline.context_budget(0.09),
+            relevant_source="\n".join(titles),
+        )
         return agent.translate(list(titles), terms)
 
 
