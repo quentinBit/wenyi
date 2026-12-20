@@ -15,6 +15,7 @@ from ...llm.base import LLMClient
 from ...llm.json_parser import parse_json_result
 from ...models.glossary import GlossaryTerm
 from ...review.models import text_hash
+from ...text.tokens import truncate_to_tokens
 from . import prompts
 from .base import Agent
 
@@ -118,12 +119,24 @@ def _glossary_text(
     source_lang: str,
     genre: Genre,
     note_source: str | None = None,
+    max_tokens: int = 0,
+    relevant_source: str | None = None,
 ) -> str:
-    """Filter structured terms; legacy text remains caller-owned and is not rewritten."""
+    """Filter structured terms; legacy text remains caller-owned and is not rewritten.
+
+    ``max_tokens`` (a local context window) bounds either form: the SDK path
+    hands over the whole glossary, and even relevant-only terms plus notes
+    can outgrow a small window. Zero keeps the historical rendering.
+    """
     if isinstance(relevant_glossary, str):
-        return relevant_glossary.strip() or "(none)"
+        return truncate_to_tokens(relevant_glossary.strip(), max_tokens) or "(none)"
     return rendering.render_glossary(
-        list(relevant_glossary), source_lang=source_lang, note_source=note_source, genre=genre
+        list(relevant_glossary),
+        source_lang=source_lang,
+        note_source=note_source,
+        genre=genre,
+        max_tokens=max_tokens,
+        relevant_source=relevant_source,
     )
 
 
@@ -237,26 +250,30 @@ class ReviewFixer(Agent):
             src=self.src,
             tgt=self.tgt,
         )
+        # Same injected-context fractions as the translator: style, synopsis
+        # and digest are model-written blocks with no inherent size bound, so
+        # a local window caps them here too (zero budget = unchanged).
+        pipeline = self.config.pipeline
         user = self.render(
             "review_fixer_user",
             src=self.src,
             tgt=self.tgt,
-            style=style.strip() if isinstance(style, str) and style.strip() else "(none)",
-            book_synopsis=(
-                book_synopsis.strip()
-                if isinstance(book_synopsis, str) and book_synopsis.strip()
-                else "(none)"
-            ),
-            chapter_digest=(
-                chapter_digest.strip()
-                if isinstance(chapter_digest, str) and chapter_digest.strip()
-                else "(none)"
-            ),
+            style=truncate_to_tokens(style.strip(), pipeline.context_budget(0.05))
+            if isinstance(style, str) and style.strip()
+            else "(none)",
+            book_synopsis=truncate_to_tokens(book_synopsis.strip(), pipeline.context_budget(0.06))
+            if isinstance(book_synopsis, str) and book_synopsis.strip()
+            else "(none)",
+            chapter_digest=truncate_to_tokens(chapter_digest.strip(), pipeline.context_budget(0.06))
+            if isinstance(chapter_digest, str) and chapter_digest.strip()
+            else "(none)",
             glossary=_glossary_text(
                 relevant_glossary,
                 source_lang=self.src,
                 genre=self.language_policy.context.genre,
                 note_source=source if self.config.pipeline.use_glossary_notes else None,
+                max_tokens=pipeline.context_budget(0.09),
+                relevant_source=source,
             ),
             nearby_pairs=_nearby_text(nearby_pairs),
             issues_json=json.dumps(issue_payload, ensure_ascii=False, indent=2),

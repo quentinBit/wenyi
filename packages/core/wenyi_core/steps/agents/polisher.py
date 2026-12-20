@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from ...glossary import rendering
 from ...models.glossary import GlossaryTerm
+from ...text.tokens import truncate_to_tokens
 from . import prompts
 from .base import Agent, Messages
 
@@ -43,10 +44,12 @@ class Polisher(Agent):
                 relevant_source="\n".join(sources or targets),
             ),
             object_guidance=prompts.optional_section(prompts.protected_object_rules(targets)),
-            style=style or "(none)",
+            style=truncate_to_tokens(style, self.config.pipeline.context_budget(0.05)) or "(none)",
             n=n,
             numbered_target=prompts.numbered(targets),
-            next_source=prompts.render_source_reference(next_source),
+            next_source=prompts.render_source_reference(
+                truncate_to_tokens(next_source, self.config.pipeline.context_budget(0.03))
+            ),
         )
         items = self._ask_json(
             system,
@@ -79,7 +82,9 @@ class Polisher(Agent):
             src=self.src,
             tgt=self.tgt,
             n=n,
-            next_source=prompts.render_source_reference(next_source),
+            next_source=prompts.render_source_reference(
+                truncate_to_tokens(next_source, self.config.pipeline.context_budget(0.03))
+            ),
         ) + prompts.protected_object_guidance([message["content"] for message in turn])
         messages: Messages = [
             *turn,

@@ -117,6 +117,50 @@ def test_synopsis_requests_are_bounded():
         assert _prompt_tokens(call) < WINDOW // 2, call["operation"]
 
 
+def test_review_fixer_and_polisher_prompts_fit_local_window():
+    from wenyi_core.steps.agents.polisher import Polisher
+    from wenyi_core.steps.agents.review_fixer import ReviewFixer
+
+    huge = "context " * 20000
+    terms = [GlossaryTerm(source=f"Term{i}", target=f"译{i}") for i in range(3000)]
+
+    def fixer_handler(messages, tier, json_mode):
+        return json.dumps(
+            {
+                "segment_ref": "ch0-seg0",
+                "before_hash": ReviewFixer.target_hash("旧译文"),
+                "issue_ids": ["i1"],
+                "replacement": "新译文",
+                "complete": True,
+            }
+        )
+
+    client = FakeClient(handler=fixer_handler)
+    ReviewFixer(client, _config()).propose(
+        1,
+        "ch0-seg0",
+        0,
+        0,
+        "Source text.",
+        "旧译文",
+        [{"issue_id": "i1", "type": "term", "detail": "d", "suggestion": "s"}],
+        style=huge,
+        book_synopsis=huge,
+        chapter_digest=huge,
+        relevant_glossary=terms,
+    )
+    assert _prompt_tokens(client.calls[0]) < WINDOW // 2
+
+    def polish_handler(messages, tier, json_mode):
+        return json.dumps({"polished": ["润色后"]})
+
+    client = FakeClient(handler=polish_handler)
+    Polisher(client, _config()).polish(
+        ["译文"], glossary_terms=terms, style=huge, next_source=huge, sources=["Source."]
+    )
+    assert _prompt_tokens(client.calls[0]) < WINDOW // 2
+
+
 def test_router_rejects_oversized_request_naming_operation():
     config = LLMConfig.model_validate({"preset": "fake"})
     client = RoutedLLMClient(config, context_window_tokens=WINDOW)
