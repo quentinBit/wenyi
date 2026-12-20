@@ -406,6 +406,10 @@ const zhCN = {
   "review.adoptAllSuggestions": "批量采纳全部建议（{count}）",
   "review.adoptAllConfirm":
     "将 {count} 条建议修订写入译文？另有 {none} 条纯意见项没有建议译文，不会改动。被取代的段落旧译文保留在改动记录里，可逐段回退。",
+  "review.forceFixRemaining": "AI 修復全部剩餘問題（{count}）",
+  "review.forceFixConfirm":
+    "讓 AI 逐段修復剩餘 {count} 條純意見問題？每段調用一次模型，作為後台任務運行。修不乾淨的會留待你裁決。被取代的段落舊譯文保留在改動記錄里，可逐段回退。",
+  "review.forceFixSubmitted": "AI 強制修復已提交；模稜兩可的會留待裁決。",
   "review.adoptAllDone":
     "已采纳 {adopted} 条，跳过 {skipped} 条，{none} 条无建议译文未改动。",
   "review.wholeBookReviewIsAvailableOnceAll": "完成全部章节翻译后可审校。",
@@ -590,6 +594,7 @@ const zhCN = {
   "progress.stage.arbitration": "正在裁定冲突，第 {round} 轮",
   "progress.stage.shadowRevision": "影子修订，第 {round} 轮",
   "progress.stage.publishingAutofix": "正在发布审校修复",
+  "progress.stage.forceFixingReview": "正在 AI 修復剩餘審校問題",
   "workflow.languageDetection": "语言检测",
   "workflow.styleAnalysis": "风格分析",
   "workflow.translate": "分批翻译章节",

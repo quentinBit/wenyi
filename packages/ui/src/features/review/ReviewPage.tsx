@@ -134,6 +134,15 @@ function ReviewWorkbench({ pid }: { pid: string }) {
     },
     onError: () => toast.error(t("common.failed")),
   });
+  const forceFix = useMutation({
+    mutationFn: () => api.forceFixReviewIssues(pid, rid!),
+    onSuccess: () => {
+      for (const key of ["project", "workflow", "review-runs", "review-run"])
+        qc.invalidateQueries({ queryKey: [key, pid] });
+      toast.success(t("review.forceFixSubmitted"));
+    },
+    onError: () => toast.error(t("common.failed")),
+  });
   const translated =
     !!chapters.data?.length && chapters.data.every((c) => c.status === "done");
   const items = run.data?.items || [];
@@ -223,6 +232,23 @@ function ReviewWorkbench({ pid }: { pid: string }) {
                 }}
               >
                 {t("review.adoptAllSuggestions", { count: adoptable.size })}
+              </Button>
+            )}
+            {!historical && !busy && !active && opinionOnly > 0 && (
+              <Button
+                variant="outline"
+                aria-busy={forceFix.isPending || undefined}
+                disabled={forceFix.isPending}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      t("review.forceFixConfirm", { count: opinionOnly }),
+                    )
+                  )
+                    forceFix.mutate();
+                }}
+              >
+                {t("review.forceFixRemaining", { count: opinionOnly })}
               </Button>
             )}
             {!historical &&

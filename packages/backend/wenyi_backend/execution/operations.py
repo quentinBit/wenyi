@@ -60,6 +60,31 @@ def book_operation(
 ) -> str:
     if request.params.get("autofix") is not None:
         config.pipeline.review_autofix = request.params["autofix"]
+    if request.kind == "review" and request.params.get("force_fix_review_id"):
+        # AI force-fix of remaining opinion-only review issues: same job
+        # channel as review (progress, pause, busy state), no re-review.
+        from wenyi_core.steps.agents.review_fixer import ReviewFixer
+
+        from ..review_force_fix import (
+            force_fix_remaining,
+            load_review_run,
+            manual_edit_checker,
+        )
+
+        rid = str(request.params["force_fix_review_id"])
+        run = load_review_run(storage, rid)
+        if run is None:
+            raise ValueError(f"Review run not found: {rid}")
+        result = force_fix_remaining(
+            storage,
+            rid,
+            run,
+            ReviewFixer(client, config, operation="autofix.fix"),
+            manual_edited=manual_edit_checker(storage, run.get("created_at")),
+            progress=progress,
+        )
+        storage.write_artifact(f"reviews/{rid}/force-fix-result.json", result)
+        return "reviewed"
     orch = services.build_workflow(config, client, storage, workflow_run_id=request.run_id)
     source = services.source_for(request.project_id)
     if request.kind == "prepare":

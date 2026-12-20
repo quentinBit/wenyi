@@ -225,6 +225,11 @@ export const api = {
     }>(`/projects/${pid}/review/runs/${encodeURIComponent(rid)}/adopt-all`, {
       method: "POST",
     }),
+  forceFixReviewIssues: (pid: string, rid: string) =>
+    request<JobEnqueued>(
+      `/projects/${pid}/review/runs/${encodeURIComponent(rid)}/force-fix`,
+      { method: "POST" },
+    ),
   runAiReview: (pid: string) =>
     request<JobEnqueued>(`/projects/${pid}/review/run`, {
       method: "POST",

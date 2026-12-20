@@ -171,6 +171,19 @@ def adopt_all_review_suggestions(pid: str, rid: str) -> dict:
         )
 
 
+@router.post("/runs/{rid}/force-fix", response_model=JobEnqueued)
+async def force_fix_review_issues(pid: str, rid: str) -> dict:
+    """AI-fix remaining opinion-only issues as a job; ambiguity stays pending."""
+    require_project(pid)
+    if not re.fullmatch(r"review-[A-Za-z0-9_-]+", rid):
+        raise HTTPException(404, "review run not found")
+    with closing(storage_for(pid)) as storage:
+        if not storage.exists():
+            raise HTTPException(409, "Prepare the book before force-fixing review issues")
+        _review_run(storage, rid)
+    return await start_job(pid, "review", params={"force_fix_review_id": rid})
+
+
 @router.get("/{ci}", response_model=ChapterSegments)
 def get_chapter_for_review(pid: str, ci: int) -> dict:
     project = require_project(pid)

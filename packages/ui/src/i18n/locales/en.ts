@@ -423,6 +423,10 @@ const en = {
   "review.adoptAllSuggestions": "Adopt all suggestions ({count})",
   "review.adoptAllConfirm":
     "Adopt {count} suggested revisions into the translation? {none} opinion-only items without a suggested text stay untouched. Replaced paragraphs keep their old text in revision history, so this can be undone paragraph by paragraph.",
+  "review.forceFixRemaining": "AI-fix remaining issues ({count})",
+  "review.forceFixConfirm":
+    "Let the AI fix the {count} remaining opinion-only issues paragraph by paragraph? This calls the model once per paragraph and runs as a background task. Anything it cannot fix cleanly stays pending for your judgement. Replaced paragraphs keep their old text in revision history.",
+  "review.forceFixSubmitted": "AI force-fix submitted; ambiguous items will stay pending.",
   "review.adoptAllDone":
     "Adopted {adopted}, skipped {skipped}, {none} items had no suggested text.",
   "review.wholeBookReviewIsAvailableOnceAll":
@@ -619,6 +623,7 @@ const en = {
   "progress.stage.arbitration": "Resolving conflicts, round {round}",
   "progress.stage.shadowRevision": "Shadow revision, round {round}",
   "progress.stage.publishingAutofix": "Publishing the review autofixes",
+  "progress.stage.forceFixingReview": "AI-fixing remaining review issues",
   "workflow.languageDetection": "Language detection",
   "workflow.styleAnalysis": "Style analysis",
   "workflow.translate": "Translate chapters in batches",
