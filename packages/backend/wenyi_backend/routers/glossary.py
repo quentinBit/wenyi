@@ -238,9 +238,22 @@ def import_glossary(pid: str, body: GlossaryImport) -> dict:
     with project_write(pid) as (_project, storage):
         conflicts = 0
         with storage.state_lock():
+            if body.replace:
+                storage.clear_glossary()
             for term in terms:
-                conflicts += storage.upsert_term(term) == "conflict"
-            storage.log_event("glossary_imported", count=len(terms), conflicts=conflicts)
+                if storage.upsert_term(term) == "conflict":
+                    # The import dialog already asked the user per conflict
+                    # (default: overwrite); honour that decision instead of
+                    # silently keeping the established target.
+                    storage.resolve_term(term.source, term.target)
+                    storage.mark_conflicts_resolved(term.source)
+                    conflicts += 1
+            storage.log_event(
+                "glossary_imported",
+                count=len(terms),
+                conflicts=conflicts,
+                replace=body.replace,
+            )
     return {"imported": len(terms), "conflicts": conflicts}
 
 

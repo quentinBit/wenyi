@@ -469,6 +469,13 @@ class GlossaryStore:
             (source, existing_target, proposed_target, chapter, time.time()),
         )
 
+    def clear_glossary(self) -> None:
+        """Remove every term and conflict (replace-import starts from empty)."""
+        self.conn.execute("DELETE FROM glossary")
+        self.conn.execute("DELETE FROM term_conflicts")
+        if self._owns_connection:
+            self.conn.commit()
+
     def resolve_term(self, source: str, target: str) -> bool:
         """Resolve the final translation and restore normal status; report whether the term
         exists.

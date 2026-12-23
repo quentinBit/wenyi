@@ -242,6 +242,7 @@ const zhCN = {
   "glossary.imported": "导入：",
   "glossary.overwrite": "覆盖",
   "glossary.skip": "跳过",
+  "glossary.replaceEntireGlossary": "用此文件整表替换术语表（文件中没有的术语会被删除）",
   "glossary.confirmImport": "确认导入",
   "glossary.importing": "导入中…",
   "glossary.checkingTerms": "正在检查已有术语…",

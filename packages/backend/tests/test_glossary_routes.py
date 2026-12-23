@@ -130,3 +130,33 @@ def test_anki_export_rejects_missing_projects(backend_context):
         backend_context.repository.get_project.return_value = None
         assert client.get("/projects/missing/glossary/export?format=apkg").status_code == 404
     backend_context.storage_for.assert_not_called()
+
+
+def test_import_overwrites_conflicts_and_replace_clears(backend_context, tmp_path):
+    storage = SqliteStorage(str(tmp_path / "project"))
+    storage.upsert_term(GlossaryTerm(source="Duanfang", target="段方"))
+    storage.upsert_term(GlossaryTerm(source="junk phrase", target="垃圾"))
+    backend_context.repository.get_project.return_value = {"id": "project-1", "fmt": "text"}
+    backend_context.storage_for.return_value = storage
+    backend_context.read_storage_for.return_value = storage
+    app = FastAPI()
+    app.include_router(glossary.router)
+    with TestClient(app) as client:
+        # Plain import: user-confirmed overwrite wins over established target.
+        r = client.post(
+            "/projects/project-1/glossary/import",
+            json={"terms": [{"source": "Duanfang", "target": "端方"}]},
+        )
+        assert r.status_code == 200, r.text
+        assert storage.get_term("Duanfang").target == "端方"
+        # Replace import: terms absent from the file are deleted.
+        r = client.post(
+            "/projects/project-1/glossary/import",
+            json={
+                "replace": True,
+                "terms": [{"source": "Duanfang", "target": "端方"}],
+            },
+        )
+        assert r.status_code == 200, r.text
+        assert [t.source for t in storage.all_terms()] == ["Duanfang"]
+    storage.close()

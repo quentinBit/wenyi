@@ -251,6 +251,7 @@ const en = {
   "glossary.imported": "Imported:",
   "glossary.overwrite": "Overwrite",
   "glossary.skip": "Skip",
+  "glossary.replaceEntireGlossary": "Replace the entire glossary with this file (terms not in the file are deleted)",
   "glossary.confirmImport": "Confirm import",
   "glossary.importing": "Importing…",
   "glossary.checkingTerms": "Checking existing terms…",
