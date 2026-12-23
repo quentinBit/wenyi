@@ -883,6 +883,13 @@ class PostgresStorage:
     def terms_in(self, terms: list[GlossaryTerm], text: str) -> list[GlossaryTerm]:
         return GlossaryStore.terms_in(terms, text)
 
+    def clear_glossary(self) -> None:
+        with self.state_lock(), self._conn as conn:
+            conn.execute("DELETE FROM glossary WHERE project_id=%s", (self.project_id,))
+            conn.execute(
+                "DELETE FROM term_conflicts WHERE project_id=%s", (self.project_id,)
+            )
+
     def mark_conflicts_resolved(self, source: str) -> None:
         with self.state_lock(), self._conn as conn:
             conn.execute(

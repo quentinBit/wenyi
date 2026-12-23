@@ -252,6 +252,9 @@ class FileStorage:
         self._g.conn.commit()
         return cursor.rowcount > 0
 
+    def clear_glossary(self) -> None:
+        self._g.clear_glossary()
+
     def mark_conflicts_resolved(self, source: str) -> None:
         self._g.mark_conflicts_resolved(source)
 

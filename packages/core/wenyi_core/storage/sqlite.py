@@ -1361,6 +1361,10 @@ class SqliteStorage:
             )
             return True
 
+    def clear_glossary(self) -> None:
+        with self.state_lock():
+            self._glossary().clear_glossary()
+
     def mark_conflicts_resolved(self, source: str) -> None:
         with self.state_lock():
             self._glossary().mark_conflicts_resolved(source)
