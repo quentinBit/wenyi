@@ -24,7 +24,10 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .concurrency import parallel
+    from .editing.book import BookWorkspace
+    from .editing.epub import Epub, TocEntry
     from .engine import Engine
+    from .formats.book_export import BookExport
     from .formats.documents import read, write
     from .formats.pdf_bridge.settings import PdfBridge
     from .llm.connection import Model, Reply
@@ -54,20 +57,37 @@ if TYPE_CHECKING:
         TranslatedSegmentEvidence,
     )
     from .steps.translator import Draft, TitleOutputError, TranslationError, Translator
-    from .text.richtext import OBJECT_CHAR, Placeholder, RichText, RichTextBuilder, Span, protect
-    from .text.units import Unit
+    from .text.editor import Editor, Edits, Match, TextChange
+    from .text.richtext import (
+        OBJECT_CHAR,
+        Placeholder,
+        RichText,
+        RichTextBuilder,
+        Span,
+        TextRun,
+        protect,
+    )
+    from .text.sampling import sample_text
+    from .text.tokens import join_text, split_text
+    from .text.units import Unit, chapter_texts
 
 __all__ = [
     "Aligner",
     "Analyst",
     "Batch",
+    "BookExport",
     "BookResult",
     "BookWorkflow",
+    "BookWorkspace",
     "Draft",
+    "Editor",
+    "Edits",
     "Engine",
+    "Epub",
     "EvidenceReviewer",
     "Glossary",
     "Issue",
+    "Match",
     "Model",
     "ModelStep",
     "NoteWindow",
@@ -93,15 +113,23 @@ __all__ = [
     "Term",
     "TermExtractor",
     "TermNotes",
+    "TextChange",
+    "TextRun",
     "TitleOutputError",
+    "TocEntry",
     "TranslatedSegmentEvidence",
     "TranslationError",
     "Translator",
     "Unit",
+    "book_title",
+    "chapter_texts",
     "detect_language",
+    "join_text",
     "parallel",
     "protect",
     "read",
+    "sample_text",
+    "split_text",
     "write",
 ]
 
@@ -111,13 +139,19 @@ _EXPORTS = {
     "Aligner": "steps.aligner",
     "Analyst": "steps.analyst",
     "Batch": "project",
+    "BookExport": "formats.book_export",
     "BookResult": "pipeline.workflow",
     "BookWorkflow": "pipeline.workflow",
+    "BookWorkspace": "editing.book",
     "Draft": "steps.translator",
+    "Editor": "text.editor",
+    "Edits": "text.editor",
     "Engine": "engine",
+    "Epub": "editing.epub",
     "EvidenceReviewer": "steps.reviewer",
     "Glossary": "steps.terms",
     "Issue": "steps.reviewer",
+    "Match": "text.editor",
     "Model": "llm.connection",
     "ModelStep": "steps.base",
     "NoteWindow": "steps.terms",
@@ -143,15 +177,23 @@ _EXPORTS = {
     "Term": "steps.terms",
     "TermExtractor": "steps.terms",
     "TermNotes": "steps.terms",
+    "TextChange": "text.editor",
+    "TextRun": "text.richtext",
     "TitleOutputError": "steps.translator",
+    "TocEntry": "editing.epub",
     "TranslatedSegmentEvidence": "steps.terms",
     "TranslationError": "steps.translator",
     "Translator": "steps.translator",
     "Unit": "text.units",
+    "book_title": "formats.documents",
+    "chapter_texts": "text.units",
     "detect_language": "steps.analyst",
+    "join_text": "text.tokens",
     "parallel": "concurrency",
     "protect": "text.richtext",
     "read": "formats.documents",
+    "sample_text": "text.sampling",
+    "split_text": "text.tokens",
     "write": "formats.documents",
 }
 

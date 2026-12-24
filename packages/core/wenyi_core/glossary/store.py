@@ -345,7 +345,7 @@ class GlossaryStore:
             # Acquire the lock before reading existing so two connections cannot decide from the same old view.
             if self._owns_connection:
                 self.conn.execute("BEGIN IMMEDIATE")
-            existing = self.get_term(term.source) or self._canonical_match(term.source)
+            existing = self.get_term(term.source)
             now = time.time()
             if existing is None:
                 self.conn.execute(
@@ -369,11 +369,7 @@ class GlossaryStore:
                 result = "inserted"
             elif existing.target == term.target:
                 # Merging aliases or filling missing fields is not a conflict.
-                # A source variant ("the second Fogg expedition" for "second
-                # Fogg expedition") folds into the established term as an
-                # alias instead of becoming a duplicate entry.
-                extra = [term.source] if term.source != existing.source else []
-                merged_aliases = merge_aliases(existing.aliases, [*term.aliases, *extra])
+                merged_aliases = merge_aliases(existing.aliases, term.aliases)
                 self.conn.execute(
                     """UPDATE glossary SET reading=COALESCE(NULLIF(?,''),reading),
                        gender=COALESCE(NULLIF(?,''),gender), aliases=?,
@@ -384,21 +380,16 @@ class GlossaryStore:
                         json.dumps(merged_aliases, ensure_ascii=False),
                         term.note,
                         now,
-                        existing.source,
+                        term.source,
                     ),
                 )
                 result = "unchanged"
-            elif self._conflict_already_decided(existing.source, existing.target, term.target):
-                # The user already rejected this exact candidate for the
-                # established target; extraction re-proposing it in a later
-                # chapter must not reopen the same decision.
-                result = "unchanged"
             else:
                 # Different target: keep the established mapping and record the candidate for human resolution.
-                self._log_conflict(existing.source, existing.target, term.target, chapter)
+                self._log_conflict(term.source, existing.target, term.target, chapter)
                 self.conn.execute(
                     "UPDATE glossary SET status='conflict', updated_at=? WHERE source=?",
-                    (now, existing.source),
+                    (now, term.source),
                 )
                 result = "conflict"
             if self._owns_connection:
@@ -409,57 +400,6 @@ class GlossaryStore:
                 self.conn.rollback()
             raise
 
-    @staticmethod
-    def _canonical_source(source: str) -> str:
-        """Fold article/case/punctuation variants of a source term together."""
-        words = [
-            w for w in "".join(ch if ch.isalnum() else " " for ch in source.casefold()).split()
-        ]
-        if words and words[0] in {"the", "a", "an"}:
-            words = words[1:]
-        return " ".join(words)
-
-    def _canonical_match(self, source: str) -> GlossaryTerm | None:
-        wanted = self._canonical_source(source)
-        if not wanted:
-            return None
-        for term in self.all_terms():
-            if self._canonical_source(term.source) == wanted:
-                return term
-        return None
-
-    @staticmethod
-    def _normalize_candidate(text: str) -> str:
-        """Fold case, spacing and punctuation so trivial variants match."""
-        return "".join(ch for ch in text.casefold() if ch.isalnum())
-
-    def _conflict_already_decided(self, source, existing_target, proposed_target) -> bool:
-        """True when this candidate was already decided, or is already open.
-
-        Extraction re-proposes candidates with trivial variation (case,
-        spacing, punctuation) and, after the user adopts a candidate, may
-        re-propose the old target in the opposite direction. Both are the
-        same decision the user already made, so neither reopens a conflict.
-        """
-        wanted_source = self._normalize_candidate(source)
-        wanted_pair = {
-            self._normalize_candidate(existing_target),
-            self._normalize_candidate(proposed_target),
-        }
-        rows = self.conn.execute(
-            "SELECT source, existing_target, proposed_target FROM term_conflicts"
-        ).fetchall()
-        for row in rows:
-            if self._normalize_candidate(row[0]) != wanted_source:
-                continue
-            pair = {
-                self._normalize_candidate(row[1]),
-                self._normalize_candidate(row[2]),
-            }
-            if pair == wanted_pair:
-                return True
-        return False
-
     def _log_conflict(self, source, existing_target, proposed_target, chapter):
         """Record one candidate-translation conflict within the current transaction."""
         self.conn.execute(
@@ -468,13 +408,6 @@ class GlossaryStore:
                VALUES (?,?,?,?,?)""",
             (source, existing_target, proposed_target, chapter, time.time()),
         )
-
-    def clear_glossary(self) -> None:
-        """Remove every term and conflict (replace-import starts from empty)."""
-        self.conn.execute("DELETE FROM glossary")
-        self.conn.execute("DELETE FROM term_conflicts")
-        if self._owns_connection:
-            self.conn.commit()
 
     def resolve_term(self, source: str, target: str) -> bool:
         """Resolve the final translation and restore normal status; report whether the term
