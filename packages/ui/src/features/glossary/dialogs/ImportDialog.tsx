@@ -43,7 +43,6 @@ export function ImportDialog({
   const [conflicts, setConflicts] = useState<ImportConflict[]>([]);
   const [conflictPage, setConflictPage] = useState(0);
   const [importError, setImportError] = useState("");
-  const [replaceAll, setReplaceAll] = useState(false);
   const pageConflicts = conflicts.slice(
     conflictPage * PAGE_SIZE,
     (conflictPage + 1) * PAGE_SIZE,
@@ -58,7 +57,6 @@ export function ImportDialog({
     setConflicts([]);
     setConflictPage(0);
     setImportError("");
-    setReplaceAll(false);
   };
   useEffect(() => {
     if (!open) operation.current++;
@@ -125,7 +123,7 @@ export function ImportDialog({
         toast.error(tr("glossary.theFileIsEmptyOrHasAn"));
         return;
       }
-      const body = glossaryImportBody(items, replaceAll);
+      const body = glossaryImportBody(items);
       if (body === null) {
         setImportError(requestTooLarge());
         return;
@@ -159,7 +157,7 @@ export function ImportDialog({
           });
         }
       }
-      if (found.length > 0 && !replaceAll) {
+      if (found.length > 0) {
         setParsed(items);
         setConflicts(found);
         setStep("conflicts");
@@ -205,7 +203,7 @@ export function ImportDialog({
       finishImport(0);
       return;
     }
-    const body = glossaryImportBody(selected, replaceAll);
+    const body = glossaryImportBody(selected);
     if (body === null) {
       reset();
       setImportError(requestTooLarge());
@@ -247,14 +245,6 @@ export function ImportDialog({
             className="hidden"
             onChange={handleFile}
           />
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={replaceAll}
-              onChange={(e) => setReplaceAll(e.target.checked)}
-            />
-            {tr("glossary.replaceEntireGlossary")}
-          </label>
           <Button onClick={() => fileRef.current?.click()}>
             <Upload className="h-4 w-4" />
             {tr("glossary.chooseFile")}

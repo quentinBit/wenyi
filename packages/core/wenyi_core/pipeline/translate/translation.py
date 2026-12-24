@@ -11,22 +11,24 @@ missing terms without retranslating or overwriting targets.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from wenyi_core import PrecisionTranslator, TermNotes, TranslatedSegmentEvidence
+from wenyi_core import PrecisionTranslator, TermNotes, TranslatedSegmentEvidence, join_text
 from wenyi_core.config import PipelineConfig
 from wenyi_core.events import ProgressFn, emit_progress
 from wenyi_core.glossary import GlossaryStore
 from wenyi_core.models import Chapter, GlossaryTerm, Segment
 from wenyi_core.models.contexts import annotation_contexts_for_segments
 from wenyi_core.storage import STATUS_DONE, Storage
+from wenyi_core.storage.chapter_reading import ChapterSnapshotReader, read_chapters
 from wenyi_core.text.tokens import chunk_text_pairs, render_recent_translations
 
 from ..annotate.docx_styles import DocxStyleService
 from .babeldoc_context import BabeldocContext
 from .glossary_notes import GlossaryNotes
+from .lookahead import Lookahead
 from .precision import PrecisionBatchExecutor, PrecisionError
 from .title_translation import TitleTranslationService
 from .translation_batch import BatchPlan, BatchResult, TranslationBatchExecutor, resume_batches
@@ -34,6 +36,16 @@ from .translation_batch import BatchPlan, BatchResult, TranslationBatchExecutor,
 if TYPE_CHECKING:
     from ..annotate.annotations import AnnotationService
     from ..run.runtime import PipelineRuntime
+
+
+@dataclass
+class _TranslationInputs:
+    targets: list[int]
+    total: int
+    done: int
+    history: dict[tuple[int, int], TranslatedSegmentEvidence]
+    source_corpus: str
+    skipped: set[int]
 
 
 @dataclass
@@ -45,6 +57,7 @@ class _ChapterRun:
     chapter: Chapter
     segments: list[Segment]
     policy: BabeldocContext | None
+    lookahead: Lookahead
     style: str
     synopsis: str
     references: list[list[dict[str, str]]]
@@ -102,37 +115,31 @@ class TranslationService:
         """
         self._runtime.require_glossary_note_access()
         PipelineConfig.model_validate(self._runtime.config.pipeline.model_dump())
-        manifest = store.load_manifest()
         glossary = store
         style = self._runtime.analyst.style_brief(store.load_analysis() or {})
 
-        if only_chapter is not None:
-            targets = [only_chapter]
-            progress_chapters = targets
-        else:
-            targets = store.pending_chapters()
-            progress_chapters = [chapter["index"] for chapter in manifest.get("chapters", [])]
-
-        total, done = self.progress_counts(store, progress_chapters)
-        translation_history, source_corpus, skipped = self.load_translation_inputs(store)
+        inputs = self.load_translation_inputs(store, only_chapter=only_chapter)
+        total, done = inputs.total, inputs.done
         annotation_context_registry = store.load_annotation_contexts()
+        lookahead = Lookahead(store, annotation_context_registry)
         store.log_event(
             "translate_run_started",
             only_chapter=only_chapter,
-            chapters=targets,
+            chapters=inputs.targets,
             total_segments=total,
         )
         try:
-            for ci in targets:
+            for ci in inputs.targets:
                 done = self.translate_chapter(
                     ci,
                     store,
                     glossary,
                     style,
                     book_synopsis,
-                    translation_history=translation_history,
-                    source_corpus=source_corpus,
+                    translation_history=inputs.history,
+                    source_corpus=inputs.source_corpus,
                     annotation_context_registry=annotation_context_registry,
+                    lookahead=lookahead,
                     progress=progress,
                     done=done,
                     total=total,
@@ -140,7 +147,7 @@ class TranslationService:
                 self._runtime.usage.flush(store, scope="chapter")
             # Translate chapter/TOC titles after the body; keep the original book title and use glossary names.
             if not store.pending_chapters():
-                self._titles.run(store, glossary, progress=progress, skipped=skipped)
+                self._titles.run(store, glossary, progress=progress, skipped=inputs.skipped)
                 self._annotations.repair_fallbacks(store, progress=progress)
         finally:
             self._runtime.usage.flush(store, scope="translate")
@@ -151,28 +158,39 @@ class TranslationService:
 
     @staticmethod
     def load_translation_inputs(
-        store: Storage,
-    ) -> tuple[dict[tuple[int, int], TranslatedSegmentEvidence], str, set[int]]:
-        """Read chapters once to rebuild translated-history indices, concatenate the source
-        corpus and find chapters a customization leaves out.
-        """
+        store: Storage, *, only_chapter: int | None = None
+    ) -> _TranslationInputs:
+        """Project progress and whole-book context together, before any callback or write."""
+        targets = [] if only_chapter is None else [only_chapter]
+        from_inventory = isinstance(store, ChapterSnapshotReader)
+        if only_chapter is None and not from_inventory:
+            targets = store.pending_chapters()
+        total = done = 0
         history: dict[tuple[int, int], TranslatedSegmentEvidence] = {}
-        source_parts: list[str] = []
+        sources: dict[int, list[str]] = {}
         skipped: set[int] = set()
-        manifest = store.load_manifest()
-        chapter_indices = sorted(
-            chapter["index"]
-            for chapter in manifest.get("chapters", [])
-            if isinstance(chapter.get("index"), int)
-        )
-        for chapter_index in chapter_indices:
-            chapter = store.load_chapter(chapter_index)
-            if chapter.skipped:
-                skipped.add(chapter_index)
-            segments = chapter.text_segments
-            source_parts.extend(segment.source for segment in segments)
-            TranslationService.update_translation_history(history, chapter_index, 0, segments)
-        return history, "\n".join(source_parts), skipped
+        with read_chapters(store) as chapters:
+            for entry, chapter in chapters:
+                ci = entry["index"]
+                if only_chapter is None and from_inventory and entry["status"] != STATUS_DONE:
+                    targets.append(ci)
+                segments = chapter.text_segments
+                if only_chapter is None or ci == only_chapter:
+                    total += len(segments)
+                    # resume_batches splits at every completed/pending boundary. A saved
+                    # blank contributes to progress even though it is not useful evidence.
+                    done += sum(segment.target is not None for segment in segments)
+                if chapter.skipped:
+                    skipped.add(ci)
+                sources[ci] = [segment.source for segment in segments]
+                TranslationService.update_translation_history(history, ci, 0, segments)
+
+        # Execution follows storage order, but prompt evidence follows numeric chapter order.
+        order = sorted(sources)
+        if order != list(sources):
+            history = dict(sorted(history.items()))
+        corpus = "\n".join(source for ci in order for source in sources[ci])
+        return _TranslationInputs(targets, total, done, history, corpus, skipped)
 
     @staticmethod
     def update_translation_history(
@@ -193,22 +211,6 @@ class TranslationService:
                 source=segment.source,
                 target=target,
             )
-
-    def progress_counts(self, store: Storage, chapter_indices: list[int]) -> tuple[int, int]:
-        """Compute progress from batch checkpoints, starting resume at completed translation
-        counts.
-        Count a batch as done only when every target is not None (blank ``""`` counts). Counting
-        partial batches early would duplicate completion counts if the batch reruns.
-        """
-        total = 0
-        done = 0
-        for ci in chapter_indices:
-            chapter = store.load_chapter(ci)
-            total += len(chapter.text_segments)
-            for batch in self._chapter_batches(chapter):
-                if all(segment.target is not None for segment in batch):
-                    done += len(batch)
-        return total, done
 
     def _chapter_batches(self, chapter: Chapter) -> list[list[Segment]]:
         """Apply source-specific boundaries without changing original text positions."""
@@ -249,6 +251,7 @@ class TranslationService:
         translation_history: dict[tuple[int, int], TranslatedSegmentEvidence],
         source_corpus: str,
         annotation_context_registry: dict[str, Any] | None,
+        lookahead: Lookahead | None = None,
         progress: ProgressFn | None = None,
         done: int = 0,
         total: int = 0,
@@ -273,6 +276,7 @@ class TranslationService:
             chapter=chapter,
             segments=chapter.text_segments,
             policy=BabeldocContext.for_chapter(chapter),
+            lookahead=lookahead or Lookahead(store, annotation_context_registry),
             style=style,
             synopsis=book_synopsis,
             references=self._references(chapter, annotation_context_registry),
@@ -405,6 +409,12 @@ class TranslationService:
             run.terms_changed = False
         end = start + len(batch)
         body = run.policy is None or run.policy.body[start]
+        if not body:
+            following = ""
+        elif run.policy is None:
+            following = run.lookahead.following(run.chapter.index, end)
+        else:
+            following = self.babeldoc_following(run.store, run.chapter, end, run.policy)
         return BatchPlan.capture(
             run.chapter.index,
             start,
@@ -415,7 +425,7 @@ class TranslationService:
             run.synopsis if body else "",
             run.chapter.meta.get("source_digest", "") if body else "",
             run.references[start:end],
-            self.following_source(run.store, run.chapter, end, run.policy) if body else "",
+            following,
             allow_empty_translations=run.allow_empty,
         )
 
@@ -424,7 +434,11 @@ class TranslationService:
         store = run.store
         if self._runtime.config.pipeline.translation_mode != "three_draft_synthesis":
             result = self._batches.execute(plan, polish=self._runtime.config.pipeline.polish)
-            for segment, target, before_polish in zip(batch, result.targets, result.before_polish):
+            targets = continue_slices(run.chapter, batch, result.targets, "target")
+            before = continue_slices(
+                run.chapter, batch, result.before_polish, "target_before_polish"
+            )
+            for segment, target, before_polish in zip(batch, targets, before):
                 segment.target = target
                 segment.target_before_polish = before_polish
             store.save_chapter(run.chapter)
@@ -523,18 +537,20 @@ class TranslationService:
                 or tuple(segment.source for segment in segments) != plan.sources
             ):
                 raise PrecisionError("The precision batch source changed before publication")
-            for segment, target, before_polish in zip(
-                segments, result.targets, result.before_polish
-            ):
-                if segment.target is not None and (
-                    segment.target != target or segment.target_before_polish != before_polish
-                ):
+            targets = continue_slices(chapter, segments, result.targets, "target")
+            before = continue_slices(
+                chapter, segments, result.before_polish, "target_before_polish"
+            )
+            published = zip(segments, targets, before, result.targets, result.before_polish)
+            for segment, target, before_polish, model_target, model_before in published:
+                # A publication interrupted before spaces were restored saved the model's text.
+                saved = (segment.target, segment.target_before_polish)
+                accepted = ((target, before_polish), (model_target, model_before))
+                if segment.target is not None and saved not in accepted:
                     raise PrecisionError(
                         "The precision batch was edited before publication; saved candidates are retained"
                     )
-            for segment, target, before_polish in zip(
-                segments, result.targets, result.before_polish
-            ):
+            for segment, target, before_polish in zip(segments, targets, before):
                 segment.target = target
                 segment.target_before_polish = before_polish
             store.save_chapter(chapter)
@@ -610,26 +626,26 @@ class TranslationService:
             targets(), self._runtime.config.pipeline.rolling_context_tokens
         )
 
-    def following_source(
+    def babeldoc_following(
         self,
         store: Storage,
         chapter: Chapter,
         end: int,
-        policy: BabeldocContext | None,
+        policy: BabeldocContext,
     ) -> str:
-        """Find one following source reference in book order without translating it early."""
+        """Find the next prose of a BabelDOC PDF, whose chapters cut through running text.
+
+        Its chapters come from contents pages, so the reference crosses them; layout labels
+        and headings bound it instead. Other books use ``Lookahead``.
+        """
         segments = chapter.text_segments
-        if policy is None:
-            if end < len(segments):
-                return segments[end].source
-        else:
-            if end <= 0 or not policy.body[end - 1]:
-                return ""
-            reference = policy.next_source(segments, end)
-            if reference:
-                return reference
-            if policy.sections[-1] != policy.sections[end - 1]:
-                return ""
+        if end <= 0 or not policy.body[end - 1]:
+            return ""
+        reference = policy.next_source(segments, end)
+        if reference:
+            return reference
+        if policy.sections[-1] != policy.sections[end - 1]:
+            return ""
         for following in self._neighboring_chapters(store, chapter.index, following=True):
             segments = following.text_segments
             following_policy = BabeldocContext.for_chapter(following)
@@ -657,3 +673,28 @@ class TranslationService:
         )
         for index in indices if following else reversed(indices):
             yield store.load_chapter(index)
+
+
+def continue_slices(
+    chapter: Chapter, segments: Sequence[Segment], targets: Sequence[str | None], field: str
+) -> list[str | None]:
+    """Give each continuation of a long paragraph the white space a model leaves out.
+
+    The slices of a paragraph are translated as separate texts, so the space or line break
+    where they meet is lost; ``join_text`` puts it back. It goes at the start of the
+    continuation, because the slice before it may already be saved. ``field`` names where
+    a slice outside ``segments`` keeps its text.
+    """
+    position = {id(segment): number for number, segment in enumerate(chapter.segments)}
+    texts = {id(segment): target for segment, target in zip(segments, targets, strict=True)}
+    result: list[str | None] = []
+    for segment, target in zip(segments, targets, strict=True):
+        number = position.get(id(segment), 0)
+        if segment.cont and number > 0 and target:
+            previous = chapter.segments[number - 1]
+            before = texts.get(id(previous), getattr(previous, field))
+            if before:
+                joined = join_text([previous.source, segment.source], [before, target])
+                target = joined[len(before) :]
+        result.append(target)
+    return result

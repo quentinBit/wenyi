@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -43,6 +43,21 @@ class Span:
     end: int
     data: Any = None
     key: str = ""
+
+
+@dataclass(frozen=True)
+class TextRun:
+    """A slice of literal text or one placeholder, with its spans from outermost to innermost.
+
+    ``start:end`` indexes ``RichText.text``. A placeholder occupies one character there
+    but has empty ``text`` here, even when its data is a string.
+    """
+
+    text: str
+    start: int
+    end: int
+    spans: tuple[Span, ...] = ()
+    placeholder: Placeholder | None = None
 
 
 @dataclass(frozen=True)
@@ -89,10 +104,62 @@ class RichText:
         """Readable text: styles are dropped and string-valued objects appear literally."""
         return self.render()
 
+    def replace_range(self, start: int, end: int, value: str) -> RichText:
+        """Replace literal text at original character offsets, retaining item keys and data."""
+        if not 0 <= start < end <= len(self.text):
+            raise ValueError("Expected a nonempty range inside the text")
+        if OBJECT_CHAR in self.text[start:end] or OBJECT_CHAR in value:
+            raise ValueError("A text edit cannot insert or replace a placeholder")
+        delta = len(value) - (end - start)
+        spans = []
+        for span in self.spans:
+            if not delta or span.end <= start:
+                spans.append(span)
+            elif span.start >= end:
+                spans.append(replace(span, start=span.start + delta, end=span.end + delta))
+            elif span.start <= start and span.end >= end and span.end + delta > span.start:
+                spans.append(replace(span, end=span.end + delta))
+            else:
+                raise ValueError("Replacement would erase or ambiguously move a span boundary")
+        return replace(self, text=self.text[:start] + value + self.text[end:], spans=tuple(spans))
+
     @property
     def items(self) -> tuple[Placeholder | Span, ...]:
         """Every item positioned in this text, placeholders first."""
         return (*self.placeholders, *self.spans)
+
+    def iter_runs(self) -> Iterator[TextRun]:
+        """Yield consecutive runs in reading order, splitting at span boundaries and objects.
+
+        Only positioned items participate. Call ``with_fallback()`` first to include
+        unresolved placeholders at the end.
+        """
+        objects = iter(self.placeholders)
+        spans = iter(self.spans)
+        upcoming = next(spans, None)
+        active: list[Span] = []
+        start = 0
+        while start < len(self.text):
+            # Spans open widest first and never cross, so the innermost ends first.
+            while active and active[-1].end == start:
+                active.pop()
+            while upcoming is not None and upcoming.start == start:
+                active.append(upcoming)
+                upcoming = next(spans, None)
+
+            if self.text[start] == OBJECT_CHAR:
+                yield TextRun("", start, start + 1, tuple(active), next(objects))
+                start += 1
+                continue
+
+            end = active[-1].end if active else len(self.text)
+            if upcoming is not None:
+                end = min(end, upcoming.start)
+            marker = self.text.find(OBJECT_CHAR, start, end)
+            if marker != -1:
+                end = marker
+            yield TextRun(self.text[start:end], start, end, tuple(active))
+            start = end
 
     def render(
         self,

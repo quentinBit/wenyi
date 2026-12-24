@@ -216,20 +216,6 @@ export const api = {
       `/projects/${pid}/review/${ci}/segments/${segIdx}/retranslate`,
       { method: "POST" },
     ),
-  adoptAllReviewSuggestions: (pid: string, rid: string) =>
-    request<{
-      ok: boolean;
-      adopted: number;
-      skipped: number;
-      no_suggestion: number;
-    }>(`/projects/${pid}/review/runs/${encodeURIComponent(rid)}/adopt-all`, {
-      method: "POST",
-    }),
-  forceFixReviewIssues: (pid: string, rid: string) =>
-    request<JobEnqueued>(
-      `/projects/${pid}/review/runs/${encodeURIComponent(rid)}/force-fix`,
-      { method: "POST" },
-    ),
   runAiReview: (pid: string) =>
     request<JobEnqueued>(`/projects/${pid}/review/run`, {
       method: "POST",

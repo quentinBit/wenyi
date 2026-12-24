@@ -5,9 +5,8 @@ export const MAX_GLOSSARY_IMPORT_MIB = 5;
 export const MAX_GLOSSARY_IMPORT_BYTES = MAX_GLOSSARY_IMPORT_MIB * 1024 * 1024;
 
 /** Return the complete request body, or null if its UTF-8 encoding exceeds the limit. */
-export function glossaryImportBody(terms: Partial<Term>[], replace = false): string | null {
+export function glossaryImportBody(terms: Partial<Term>[]): string | null {
   const body = JSON.stringify({
-    replace,
     terms: terms.map(term => ({
       source: term.source || "",
       target: term.target || "",

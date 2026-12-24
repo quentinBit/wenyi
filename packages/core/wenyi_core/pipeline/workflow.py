@@ -17,6 +17,7 @@ from wenyi_core import Engine, ModelStep, Unit
 from wenyi_core.config import Config, OutputConfig, PipelineConfig
 from wenyi_core.events import ProgressFn
 from wenyi_core.llm.configuration import LLMConfig
+from wenyi_core.storage import Storage
 
 from .customization import BookCustomization
 from .orchestrator import Orchestrator
@@ -50,7 +51,8 @@ class BookWorkflow:
 
     Models, languages, prompts, genre and readings are those of the ``engine``. ``folder`` keeps
     all progress: run the same call again to continue, or to pick up changed choices for what is
-    not translated yet. ``select``, ``note_context`` and ``steps`` are explained in
+    not translated yet; a changed ``select`` also decides again what translated text is written.
+    ``select``, ``note_context`` and ``steps`` are explained in
     BookCustomization. Further keywords are settings of the ``pipeline`` section in the
     configuration reference, such as ``polish=False``, ``review=False`` or
     ``translation_mode="three_draft_synthesis"``.
@@ -143,6 +145,11 @@ class BookWorkflow:
             allow_glossary_notes=True,
             customization=self._customization,
         )
+
+
+def _private_runner(config: Config, storage: Storage) -> Orchestrator:
+    """Bind the same pipeline to an isolated project rather than the official files."""
+    return Orchestrator(config, storage=storage, allow_glossary_notes=True)
 
 
 def _output(destination: str | PathLike[str]) -> tuple[str, str]:

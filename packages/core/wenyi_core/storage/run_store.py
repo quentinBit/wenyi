@@ -33,7 +33,7 @@ from typing import Any
 from ..files.atomic_write import write_text_atomic
 from ..files.io_path import to_io_path
 from ..files.source_hash import source_sha256
-from ..i18n.languages import require_language, validate_run_languages
+from ..i18n.languages import require_target_language, validate_run_languages
 from ..models.document import Chapter, Document
 from ..timing import save_timing
 from .artifacts import FileArtifacts
@@ -53,6 +53,7 @@ STATUS_PENDING = "pending"
 STATUS_DONE = "done"
 _MANIFEST_NAME = "manifest.json"
 _INITIALIZING_NAME = ".initializing.json"
+WORKSPACE_PENDING = ".workspace-publication.json"
 
 
 #: Cap for the slug component so "state/<slug>/targets/<lang>/..." stays well
@@ -89,8 +90,8 @@ def _cap_slug(slug: str) -> str:
 
 def translation_run_dir(state_dir: str, title: str, target_lang: str) -> str:
     """Use the same target-isolated layout for every translation language."""
-    target = require_language(target_lang)
-    return os.path.join(state_dir, slugify(title), "targets", target)
+    target = require_target_language(target_lang)
+    return os.path.join(state_dir, slugify(title), "targets", escape_reserved(target))
 
 
 def resolve_file_run_dir(
@@ -102,9 +103,9 @@ def resolve_file_run_dir(
     actual_sha256: str,
 ) -> str:
     """Select one CLI target directory, without opening a store or changing either path."""
-    target = require_language(target_lang)
+    target = require_target_language(target_lang)
     short = translation_run_dir(state_dir, title, target)
-    legacy = os.path.join(state_dir, _uncapped_slug(title), "targets", target)
+    legacy = os.path.join(state_dir, _uncapped_slug(title), "targets", escape_reserved(target))
     use_legacy = legacy != short and _run_dir_exists(legacy, legacy_probe=True)
     if use_legacy and _run_dir_exists(short):
         raise ValueError(
@@ -229,12 +230,31 @@ class RunStore(FileArtifacts):
         if create:
             os.makedirs(to_io_path(self.run_dir), exist_ok=True)
         with exclusive_file_lock(to_io_path(os.path.join(self.run_dir, STATE_LOCK))):
+            if not getattr(self._state_local, "recovering_workspace", False) and self._exists(
+                os.path.join(self.run_dir, WORKSPACE_PENDING)
+            ):
+                raise ValueError(
+                    "Workspace publication interrupted. Use wenyi_core.BookWorkspace.recover "
+                    "with the original input and configuration first."
+                )
             self._state_local.locked = True
             try:
                 yield
             finally:
                 self._state_local.__dict__.pop("publication", None)
                 self._state_local.locked = False
+
+    @contextmanager
+    def workspace_recovery(self) -> Iterator[None]:
+        """Permit only the recovery writer to observe partially materialized images."""
+        if not getattr(self._state_local, "run_locked", False):
+            raise RuntimeError("Workspace recovery requires the book lock")
+        self._state_local.recovering_workspace = True
+        try:
+            with self.state_lock():
+                yield
+        finally:
+            self._state_local.recovering_workspace = False
 
     @contextmanager
     def event_lock(self) -> Iterator[None]:

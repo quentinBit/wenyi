@@ -242,7 +242,6 @@ const zhCN = {
   "glossary.imported": "导入：",
   "glossary.overwrite": "覆盖",
   "glossary.skip": "跳过",
-  "glossary.replaceEntireGlossary": "用此文件整表替换术语表（文件中没有的术语会被删除）",
   "glossary.confirmImport": "确认导入",
   "glossary.importing": "导入中…",
   "glossary.checkingTerms": "正在检查已有术语…",
@@ -404,15 +403,6 @@ const zhCN = {
   "review.typeOther": "审校问题",
   "review.wholeBookReviewSubmitted": "全书审校已提交",
   "review.runWholeBookReview": "运行全书审校",
-  "review.adoptAllSuggestions": "批量采纳全部建议（{count}）",
-  "review.adoptAllConfirm":
-    "将 {count} 条建议修订写入译文？另有 {none} 条纯意见项没有建议译文，不会改动。被取代的段落旧译文保留在改动记录里，可逐段回退。",
-  "review.forceFixRemaining": "AI 修復全部剩餘問題（{count}）",
-  "review.forceFixConfirm":
-    "建議先點「批量採納全部建議」，再讓 AI 逐段修復剩餘 {count} 條純意見問題？每段調用一次模型，作為後台任務運行。修不乾淨的會留待你裁決。被取代的段落舊譯文保留在改動記錄里，可逐段回退。",
-  "review.forceFixSubmitted": "AI 強制修復已提交；模稜兩可的會留待裁決。",
-  "review.adoptAllDone":
-    "已采纳 {adopted} 条，跳过 {skipped} 条，{none} 条无建议译文未改动。",
   "review.wholeBookReviewIsAvailableOnceAll": "完成全部章节翻译后可审校。",
   "review.noReviewYet": "尚未审校",
   "proofreading.savedParagraphs": "已保存 {done} / {total} 段",
@@ -522,7 +512,6 @@ const zhCN = {
   "settings.fullRouteParameters": "完整路由参数",
   "style.saved": "已保存",
   "style.styleAnalysis": "风格分析",
-  "style.characters": "角色列表",
   "style.bookSynopsis": "书籍概要",
   "style.chapterSummaries": "章节摘要",
   "style.styleOverview": "风格概览",
@@ -534,12 +523,6 @@ const zhCN = {
   "style.dialogueStyle": "对话风格",
   "style.rhetoric": "修辞",
   "style.styleGuide": "风格指南",
-  "style.characterName": "角色名",
-  "style.translatedName": "译名",
-  "style.description": "描述",
-  "style.firstAppearance": "首次出场",
-  "style.noCharacterDataYetEnableStyleAnalysis":
-    "暂无角色",
   "style.wholeBookSynopsis": "全书概要",
   "style.noChapterSummariesYetEnableBookUnderstanding":
     "暂无章节摘要",
@@ -595,7 +578,6 @@ const zhCN = {
   "progress.stage.arbitration": "正在裁定冲突，第 {round} 轮",
   "progress.stage.shadowRevision": "影子修订，第 {round} 轮",
   "progress.stage.publishingAutofix": "正在发布审校修复",
-  "progress.stage.forceFixingReview": "正在 AI 修復剩餘審校問題",
   "workflow.languageDetection": "语言检测",
   "workflow.styleAnalysis": "风格分析",
   "workflow.translate": "分批翻译章节",

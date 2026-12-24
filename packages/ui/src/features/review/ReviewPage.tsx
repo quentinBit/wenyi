@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Play } from "lucide-react";
 import { toast } from "../../lib/toast";
 import { useI18n } from "../../i18n";
 import { statusLabel } from "../../i18n/status";
@@ -18,42 +19,6 @@ import { EmptyState } from "../../components/ui/misc";
 import { ReviewIssues } from "./ReviewIssues";
 import { ReviewActivity } from "./ReviewActivity";
 import { reviewPhase, reviewProgress } from "./reviewData";
-
-const scrollKey = (pid: string) => `wenyi.reviewScroll.${pid}`;
-
-/** Remember the content pane's scroll offset so returning to this page resumes there. */
-function useRememberedScroll(pid: string, ready: boolean) {
-  const anchor = useRef<HTMLDivElement>(null);
-  const restored = useRef(false);
-  const pane = () =>
-    anchor.current?.closest<HTMLElement>('[data-slot="content"]') ?? null;
-  useLayoutEffect(() => {
-    if (!ready || restored.current) return;
-    restored.current = true;
-    try {
-      const saved = Number(sessionStorage.getItem(scrollKey(pid)));
-      if (saved > 0) pane()?.scrollTo(0, saved);
-    } catch {
-      /* storage unavailable: start at the top */
-    }
-  }, [pid, ready]);
-  useEffect(() => {
-    const element = pane();
-    if (!element) return;
-    const save = () => {
-      // Ignore the reset to 0 that happens while the page is still loading.
-      if (!restored.current) return;
-      try {
-        sessionStorage.setItem(scrollKey(pid), String(element.scrollTop));
-      } catch {
-        /* ignore */
-      }
-    };
-    element.addEventListener("scroll", save, { passive: true });
-    return () => element.removeEventListener("scroll", save);
-  }, [pid]);
-  return anchor;
-}
 
 export default function ReviewPage() {
   const { pid = "" } = useParams();
@@ -119,53 +84,9 @@ function ReviewWorkbench({ pid }: { pid: string }) {
       toast.success(t("review.wholeBookReviewSubmitted"));
     },
   });
-  const adoptAll = useMutation({
-    mutationFn: () => api.adoptAllReviewSuggestions(pid, rid!),
-    onSuccess: (result) => {
-      for (const key of ["review-run", "review-runs", "chapters"])
-        qc.invalidateQueries({ queryKey: [key, pid] });
-      toast.success(
-        t("review.adoptAllDone", {
-          adopted: result.adopted,
-          skipped: result.skipped,
-          none: result.no_suggestion,
-        }),
-      );
-    },
-    onError: () => toast.error(t("common.failed")),
-  });
-  const forceFix = useMutation({
-    mutationFn: () => api.forceFixReviewIssues(pid, rid!),
-    onSuccess: () => {
-      for (const key of ["project", "workflow", "review-runs", "review-run"])
-        qc.invalidateQueries({ queryKey: [key, pid] });
-      toast.success(t("review.forceFixSubmitted"));
-    },
-    onError: () => toast.error(t("common.failed")),
-  });
   const translated =
     !!chapters.data?.length && chapters.data.every((c) => c.status === "done");
   const items = run.data?.items || [];
-  // Mirror the backend rule so the confirm dialog shows honest counts:
-  // pending/failed items whose change carries a suggested text for the
-  // same paragraph. One winner per paragraph, opinion-only items excluded.
-  const adoptable = new Set<string>();
-  let opinionOnly = 0;
-  for (const item of items) {
-    if (item.status !== "pending" && item.status !== "failed") continue;
-    const loc = item.location;
-    const has = (item.changes || []).some(
-      (change) =>
-        !!loc &&
-        typeof change.suggested_target === "string" &&
-        !!change.suggested_target.trim() &&
-        change.chapter === loc.chapter &&
-        change.index === loc.text_index &&
-        change.suggested_target !== loc.current_target,
-    );
-    if (has && loc) adoptable.add(`${loc.chapter}:${loc.segment_index}`);
-    else opinionOnly += 1;
-  }
   const date = run.data?.created_at
     ? new Date(run.data.created_at).toLocaleString(locale)
     : undefined;
@@ -183,10 +104,8 @@ function ReviewWorkbench({ pid }: { pid: string }) {
     runs.error ||
     run.error ||
     workflow.error;
-  const scrollAnchor = useRememberedScroll(pid, !!run.data && !loading);
   return (
     <>
-      <div ref={scrollAnchor} />
       <PageHeader
         title={t("common.wholeBookReview")}
         actions={
@@ -214,43 +133,6 @@ function ReviewWorkbench({ pid }: { pid: string }) {
                 ))}
               </Select>
             )}
-            {!historical && !busy && !active && adoptable.size > 0 && (
-              <Button
-                variant="outline"
-                aria-busy={adoptAll.isPending || undefined}
-                disabled={adoptAll.isPending}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      t("review.adoptAllConfirm", {
-                        count: adoptable.size,
-                        none: opinionOnly,
-                      }),
-                    )
-                  )
-                    adoptAll.mutate();
-                }}
-              >
-                {t("review.adoptAllSuggestions", { count: adoptable.size })}
-              </Button>
-            )}
-            {!historical && !busy && !active && opinionOnly > 0 && (
-              <Button
-                variant="outline"
-                aria-busy={forceFix.isPending || undefined}
-                disabled={forceFix.isPending}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      t("review.forceFixConfirm", { count: opinionOnly }),
-                    )
-                  )
-                    forceFix.mutate();
-                }}
-              >
-                {t("review.forceFixRemaining", { count: opinionOnly })}
-              </Button>
-            )}
             {!historical &&
               !busy &&
               !active &&
@@ -258,9 +140,11 @@ function ReviewWorkbench({ pid }: { pid: string }) {
               !loading &&
               !error && (
                 <Button
+                  variant="outline"
                   aria-busy={review.isPending || undefined}
                   onClick={() => { if (!review.isPending) review.mutate(); }}
                 >
+                  <Play className="h-4 w-4" aria-hidden="true" />
                   {t("review.runWholeBookReview")}
                 </Button>
               )}
@@ -332,7 +216,7 @@ function ReviewWorkbench({ pid }: { pid: string }) {
               </p>
             )}
             {!!items.length && (
-              <ReviewIssues key={run.data.id} pid={pid} rid={run.data.id} items={items} />
+              <ReviewIssues key={run.data.id} pid={pid} items={items} />
             )}
             {!items.length &&
               status === "completed" &&
