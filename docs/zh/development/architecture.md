@@ -22,6 +22,32 @@ Core 不导入 CLI 或 HTTP 框架。Orchestrator 装配服务、路由步骤并
 `formats/` 不依赖步骤、LLM client 或 pipeline。
 BabelDOC 保持外部 HTTP 服务，不成为 Core 的 AGPL 依赖。
 
+<a id="content-editing"></a>
+
+## 内容编辑与格式边界
+
+CLI 负责运行和监管内置翻译流程。开发者和 Agent 通过 Python SDK 组合定制操作。
+新增 SDK 方法不意味着要增加同名 CLI 命令。[`wenyi` Skill](https://github.com/BigDawnGhost/wenyi-skill) 说明何时使用哪种入口、
+何时请求批准；Skill 和脚本本身都不是授权边界。
+
+| 归属 | 职责 |
+|---|---|
+| `Unit` 与 `RichText` | 表示一个逻辑内容单元及其原文和可选译文，保留区间和占位符身份。模型批次、落盘的续段切片和 XML 节点都不是编辑单元。 |
+| 通用内容编辑器 | 检索、查看相邻单元、对照原译文、选择命中位置、预览并生成不可变的新内容。直接接受调用方构造的单元，不依赖文件、项目、模型或存储。不解读 `Unit.meta` 及格式持有的区间和占位符数据。 |
+| 格式适配器 | 提取单元并保留到物理位置的映射，负责结构修改、保真校验和写出。EPUB 目录树、锚点及 XML 尾文本属于这一层，不进入通用编辑器。 |
+| 已保存项目 | 将修改绑定到原书和版本，保护原文，管理术语变更、审校证据、历史、恢复和须单独批准的发布。纯内存编辑不应创建项目。 |
+
+**翻译和编辑可以对同一份内容提供不同视图。** 翻译时，相同的标题可以复用一次翻译结果。
+编辑时，改一处正文标题不能连带改掉同名的页面标题、目录标签或另一处标题。
+即使文字相同，适配器也要保留各自的位置身份。不能为了编辑而改变翻译提取规则或缓存身份。
+
+每处修改都要能确定它在固定输入中的位置、原文或译文侧、原始字符半开区间、预期文字和替换值。
+整批修改以同一份输入为准。在写入前拒绝过期、重叠、触碰受保护对象或无法明确回填的修改。
+待译的 `None` 与已保存的空译文不同。原词与译词在同一单元中出现只说明共现，不证明逐词对应。
+
+**验收标准：** 同一段内容编辑代码能处理 EPUB、DOCX、纯文本及调用方自定义格式产生的单元，
+无须按格式分支。各适配器的回填能力单独验证。能编辑提取出的单元，不代表所有格式都能无损改写原文件。
+
 <a id="engine"></a>
 
 ## 翻译引擎
@@ -38,7 +64,7 @@ BabelDOC 保持外部 HTTP 服务，不成为 Core 的 AGPL 依赖。
 | 提示词与回答协议 | `steps/agents/`，只供步骤使用 |
 | 可续跑状态 | `project.py` |
 | 模型连接与并发 | `llm/connection.py` 把名称和 `Model` 设置转换成各端应用使用的路由配置；`llm/providers/function.py` 让调用方的函数享有与内置 provider 相同的重试、限额和记账。`concurrency.py` 并行执行请求。 |
-| 内置格式 | `formats/documents.py`，建立在 `formats/ingest/`、`formats/assemble/`、`formats/markup/` 和 `formats/pdf_bridge/` 之上 |
+| 内置格式 | `formats/documents.py`，建立在 `formats/ingest/`、`formats/assemble/`、`formats/markup/` 和 `formats/pdf_bridge/` 之上；`formats/book_export.py` 用同一套写出器写出已保存的书籍状态 |
 | 内置流程 | `pipeline/`；`pipeline/workflow.py` 为库的使用者包装它，可更改的选择在 `pipeline/customization.py` |
 
 - **导入路径是 API，目录不是。** 外部程序只从 `wenyi_core` 导入名称。模块可以搬动，
@@ -57,7 +83,7 @@ BabelDOC 保持外部 HTTP 服务，不成为 Core 的 AGPL 依赖。
 - **只有 `pipeline/workflow.py` 和各端应用了解 Orchestrator。** 自定义措辞会成为已冻结语言策略的
   一部分（`i18n/policy/overrides.py`），缓存和已保存的策略因此能够识别它。
 - **导入这个包要保持轻量。** 导入任何子模块都会先执行 `wenyi_core/__init__.py`，
-  所以公开名称在首次使用时才解析。不使用 `read` 和 `write` 时，引擎不加载文档解析器。
+  所以公开名称在首次使用时才解析。不使用 `read`、`write` 和 `BookExport` 时，引擎不加载文档解析器。
 
 所有模型步骤都继承 `steps/base.py` 的 `ModelStep`。子类声明要创建的 Agent，以及哪些提示词模板接收
 `instructions`。只有同时声明了固定输出契约的步骤才接受用 `system` 替换提示词；
@@ -90,7 +116,7 @@ Core 路径相对于 `packages/core/wenyi_core/`；应用与包路径相对于�
 | 全书审校 | `pipeline/review/review_workflow.py` 协调会话；`review_checkpoint.py`、`review_rounds.py`、`review_chunks.py` 和 `review_results.py` 分别处理恢复、决策、执行和结果。 |
 | 自动修复 | `pipeline/autofix/review_autofix.py` 协调独立发布服务；`autofix_candidates.py`、`autofix_plan.py` 和 `autofix_publish.py` 分离候选、可恢复索引与正式译文写回。 |
 | Agent | `steps/agents/` 实现[公开步骤](#engine)背后的提示词与回答协议，只有公开步骤会创建 Agent。`review/` 提供共享证据、类型和运行产物，不依赖 pipeline 编排。 |
-| EPUB / HTML | `formats/markup/` 定义注释与段落状态约定；`models/contexts.py` 把已保存的注释投影成供模型参考的资料，`text/ruby.py` 负责注音记法；`packages/core/rust/` 负责 EPUB 解析、模板回填和 EPUB 3 打包。Python 的 HTML 处理及其他格式适配仍在 `formats/ingest/` 与 `formats/assemble/`。 |
+| EPUB / HTML | `formats/markup/` 定义注释与段落状态约定，其中 `placements.py` 记录注释和 DOCX 样式落在译文中的位置；`models/contexts.py` 把已保存的注释投影成供模型参考的资料，`text/ruby.py` 负责注音记法；`packages/core/rust/` 负责 EPUB 解析、模板回填、源文件编辑和 EPUB 3 打包。Python 的 HTML 处理及其他格式适配仍在 `formats/ingest/` 与 `formats/assemble/`。 |
 | DOCX | `formats/markup/docx_styles.py` 负责纯样式策略；DOCX Reader 和 Writer 负责解析与文档生成。 |
 | 持久化 | 领域服务使用 `storage/protocol.py`；CLI 使用 `storage/file.py`，Desktop 为目录库中已登记项目库位置解析出的各项目目录注入 `storage/sqlite.py`，Web 注入 `apps/api/wenyi_api/storage_pg.py` 保存 PostgreSQL 状态。 |
 | 设置重建 | `config_rebuild.py` 按当前 Core schema 校验已保存字段；`packages/backend/wenyi_backend/config_rebuild.py` 应用全局／项目作用域，各平台拥有备份与替换。 |
@@ -132,28 +158,25 @@ schema 生成与传输契约见 [Web 开发](web.md)。
 每次操作的 Storage 由创建方在成功和失败路径中关闭。读取路由使用显式关闭作用域；
 runner 每取得一个资源就登记清理，包括启动遥测时失败的情况。
 
-<a id="locks-backend"></a>
+翻译启动时只遍历一次章节，同时构建进度、证据和原文语料。可选的 `ChapterSnapshotReader`
+从同一快照按目录顺序提供 manifest 条目和章体，其他存储使用 `pending_chapters()`
+和普通章节读取接口。执行顺序沿用待处理章节的顺序；即使只选一章，证据和语料也按章号
+递增顺序覆盖全书。写事件或调用模型前释放快照，正式发布仍读取当前状态。
 
 ### 跨进程文件锁
 
-本地存储使用跨进程建议锁（`packages/core/wenyi_core/storage/locks.py`）串行化
-工作流关键段。两个可互换的后端满足同一契约
-（`packages/core/tests/test_locks_contract.py`）：经 ctypes 加载的可选
-`wenyi-locks` 原生库，以及纯 Python 回退。后端在每个进程内只探测一次：
+本地存储使用跨进程建议锁串行化工作流关键段，统一由
+`packages/core/wenyi_core/storage/locks.py` 提供。互斥由操作系统保证：POSIX 使用
+`flock`，Windows 锁定第 0 字节。锁名、等待、重入检测和错误分类都在该模块定义，
+并由 `packages/core/tests/test_locks_contract.py` 固定：
 
-- `WENYI_LOCKS_BACKEND` 取 `auto`（默认）、`rust` 或 `python`。`auto` 与 `rust`
-  优先使用原生库，`python` 始终使用回退；未知取值抛出 `ValueError`。
-- `WENYI_LOCKS_LIB` 指定共享库的显式路径（`wenyi_locks.dll`、
-  `libwenyi_locks.dylib` 或 `libwenyi_locks.so`），并最先尝试；若加载失败，
-  记录错误日志后忽略该覆盖并继续搜索。未设置时按顺序探测 PyInstaller 打包目录、
-  `$CARGO_TARGET_DIR/{release,debug}` 与仓库根目录 `target/{release,debug}`——
-  原生 crate 共用仓库根 Cargo 工作区，检出版本构建后无需设置该变量即可被找到。
-- `WENYI_LOCKS_MODE` 决定原生库加载失败时的行为：`warn`（默认）记录一次包含
-  尝试路径与原因的警告并保留 Python 回退；`error` 以相同原因使取锁直接失败；
-  `silent` 保留回退且不告警。未知取值抛出 `ValueError`。
-
-原生库使用 `cargo build -p wenyi-locks`（或 `--release`）构建；发布打包如何
-捆绑该库见[桌面发布](releasing.md)。
+- 阻塞取锁在所有平台上持续重试，直到成功或到达可选的截止时间；等待期间可被中断，
+  并定期向 stderr 报告已记录的持有者。非阻塞取锁失败时抛出 `StorageBusyError`。
+- 持有锁的线程再次取同一把锁时抛出 `LockReentryError`，不会无限等待。
+  有意的嵌套由各存储自己的深度记录处理。
+- 只有争用才算“忙”。目录不存在、磁盘已满或位置只读时抛出各自的 `OSError`。
+- 锁文件从不删除或截断，文件名属于磁盘格式。Desktop 外壳也会用 Rust 标准库
+  锁定其中一部分文件，因此更换锁原语时两侧必须同时修改。
 
 ### 已保存设置重建
 
@@ -184,7 +207,9 @@ Web 使用设置 advisory lock 与项目行锁；Desktop 使用短目录库写�
 
 导出协调器在同一个导出锁内完成任务领取、渲染与发布；渲染自身不发布文件。
 目录库在同一事务提交产物和任务的成功状态，并隐藏已淘汰的历史记录；
-提交后回收旧文件不会改变发布状态。
+提交后回收旧文件不会改变发布状态。渲染失败和孤儿恢复也要核对项目与任务归属，
+在同一事务提交两条记录的失败状态。未取得导出锁的投递不写失败状态。
+若旧目录库中任务已失败而对应导出仍未结束，恢复程序持锁补记原错误，不重新渲染。
 
 暂停准入在一个目录库事务中检查最新非导出运行及活动状态。原文替换先提交预览缓存
 失效，再发布新原文引用；缓存失效失败会回滚，目录库提交结果不确定时保留完整候选
@@ -198,7 +223,9 @@ Web 使用设置 advisory lock 与项目行锁；Desktop 使用短目录库写�
 
 crate 位于 `packages/core/rust/`：`src/lib.rs` 只负责 PyO3 接口，`src/epub/`
 存放引擎。`ingest.rs`、`extract.rs` 负责解析；`export.rs`、`generate.rs`、`html.rs`
-负责导出；容器、DOM、分词、链接和线程调度各有独立模块。
+负责导出；容器、DOM、分词、链接和线程调度各有独立模块。`edit/` 供
+[EPUB 版本化编辑](versioned-workspaces.md#epub-source)使用：检查书籍、按范围替换原文、
+比较两个版本。
 
 Core 内置的 PyO3 扩展读取 ZIP、OPF 和 NAV/NCX，构建 XHTML 树，提取段落与注释，
 再划分逻辑章节。XHTML 分词和容错 HTML 分词都在 Rust 中运行。返回的章节、锚点与

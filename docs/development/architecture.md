@@ -25,6 +25,40 @@ pipeline orchestration or concrete state stores. `formats/` depends on neither s
 LLM clients nor the pipeline.
 BabelDOC remains an external HTTP service, not an AGPL dependency of Core.
 
+<a id="content-editing"></a>
+
+## Content editing and format boundaries
+
+The CLI runs and monitors the built-in translation workflow. The Python SDK is where
+developers and agents compose custom operations. A new SDK method does not imply a
+new CLI command. The [`wenyi` skill](https://github.com/BigDawnGhost/wenyi-skill) explains
+when to use each surface and when to ask for approval; neither the skill nor a script is
+an authorization boundary.
+
+| Owner | Responsibility |
+|---|---|
+| `Unit` and `RichText` | Represent one logical item and its original and optional translated text. Spans and placeholders keep their identity. A model batch, a saved continuation slice and an XML node are not editing units. |
+| Content editor | Search, inspect neighboring units, compare paired text, select occurrences and preview immutable changes. Accept caller-created units without a file, project, model or storage dependency. Never interpret `Unit.meta` or format-owned span and placeholder data. |
+| Format adapter | Extract units and keep the mapping back to physical locations. Own structural changes, fidelity checks and file output. EPUB navigation, anchors and XML tails belong here, not in the editor. |
+| Saved project | Bind edits to a source and revision, protect the original, and own glossary changes, Review evidence, history, restoration and separately approved publication. In-memory editing alone must not create a project. |
+
+**Translation and editing can have different views of the same content.** A translator
+may reuse one answer for identical headings. An editor must be able to change one
+occurrence without also changing a page title, a navigation label or another heading.
+Adapters must keep those identities distinct, even if the text matches. Do not change
+translation extraction or cache identity to accommodate editing.
+
+Identify each change by its location in the pinned input, source or target side,
+original half-open character range, expected text and replacement. Resolve the whole
+batch against that input. Reject stale or overlapping changes, protected objects and
+ambiguous mappings before writing anything. A pending translation (`None`) is not an
+empty translation. Co-occurrence in a unit is evidence, not proof of word alignment.
+
+**Acceptance test:** the same content-editing function must work on units from EPUB,
+DOCX, plain text and a caller-defined format without branching on the format. Test
+each adapter's write-back separately. Editing extracted units does not promise
+lossless source-file rewriting for every format.
+
 <a id="engine"></a>
 
 ## Translation engine
@@ -43,7 +77,7 @@ checks them.
 | Prompts and reply protocols | `steps/agents/`, private to the steps |
 | Resumable state | `project.py` |
 | Models and concurrency | `llm/connection.py` turns names and `Model` settings into the routing configuration of the applications; `llm/providers/function.py` gives a caller's function the same retries, limits and accounting as a built-in provider. `concurrency.py` runs requests in parallel. |
-| Built-in formats | `formats/documents.py`, on top of `formats/ingest/`, `formats/assemble/`, `formats/markup/` and `formats/pdf_bridge/` |
+| Built-in formats | `formats/documents.py`, on top of `formats/ingest/`, `formats/assemble/`, `formats/markup/` and `formats/pdf_bridge/`; `formats/book_export.py` writes saved book state with the same writers |
 | Built-in workflow | `pipeline/`; `pipeline/workflow.py` wraps it for library users, with the choices in `pipeline/customization.py` |
 
 - **The import path is the API, the directory is not.** Outside programs import names from
@@ -70,7 +104,7 @@ checks them.
   saved policies identify it.
 - **Importing the package stays cheap.** `wenyi_core/__init__.py` resolves public names on
   first use, because importing any submodule runs that file. Using the engine without
-  `read` or `write` loads no document parser.
+  `read`, `write` or `BookExport` loads no document parser.
 
 Every model step derives from `ModelStep` in `steps/base.py`. A subclass names the agents it
 creates and the prompt templates that receive `instructions`. It accepts a replacement
@@ -110,7 +144,7 @@ are relative to the repository root.
 | Whole-book review | `pipeline/review/review_workflow.py` coordinates sessions; `review_checkpoint.py`, `review_rounds.py`, `review_chunks.py`, and `review_results.py` separate recovery, decisions, execution, and result handling. |
 | Autofix | `pipeline/autofix/review_autofix.py` coordinates the separate publication service; `autofix_candidates.py`, `autofix_plan.py`, and `autofix_publish.py` separate candidates, the recoverable index, and writes to formal translations. |
 | Agents | `steps/agents/` implements the prompts and reply protocols behind the [public steps](#engine), the only modules that create agents. `review/` provides shared evidence, types, and run artifacts without depending on pipeline orchestration. |
-| EPUB / HTML | `formats/markup/` defines the annotation and segment state contracts; `models/contexts.py` projects saved annotations into references for a model, and `text/ruby.py` owns the ruby notation. `packages/core/rust/` owns EPUB parsing, template backfill and EPUB 3 package generation. Python HTML handling and cross-format adapters remain in `formats/ingest/` and `formats/assemble/`. |
+| EPUB / HTML | `formats/markup/` defines the annotation and segment state contracts, and its `placements.py` records where annotations and DOCX styles landed in a translation; `models/contexts.py` projects saved annotations into references for a model, and `text/ruby.py` owns the ruby notation. `packages/core/rust/` owns EPUB parsing, template backfill, source edits and EPUB 3 package generation. Python HTML handling and cross-format adapters remain in `formats/ingest/` and `formats/assemble/`. |
 | DOCX | `formats/markup/docx_styles.py` owns pure style policy; DOCX readers and writers own parsing and document emission. |
 | Persistence | Domain services use `storage/protocol.py`. CLI uses `storage/file.py`; Desktop injects `storage/sqlite.py` for each project directory resolved through its catalog's registered library location; Web injects `apps/api/wenyi_api/storage_pg.py` for PostgreSQL state. |
 | Settings reconstruction | `config_rebuild.py` validates saved fields against the current Core schema; `packages/backend/wenyi_backend/config_rebuild.py` applies global/project scope. Each platform owns backup and replacement. |
@@ -159,33 +193,31 @@ The creator of a per-operation Storage instance closes it on success and failure
 Read routes use explicit close scopes; runners register cleanup immediately after each
 resource acquisition, including failures while starting telemetry.
 
-<a id="locks-backend"></a>
+Translation startup reads progress, evidence and source text in a single chapter pass.
+The optional `ChapterSnapshotReader` supplies manifest entries and bodies in inventory
+order from one snapshot. Other stores use `pending_chapters()` and the ordinary chapter
+reader. Execution follows the pending order; evidence and the corpus follow numeric
+chapter order even when only one chapter is selected. Release the snapshot before
+writing events or calling a model, and reload current state for each publication.
 
 ### Cross-process file locks
 
 Local stores serialize workflow-critical sections with cross-process advisory file
-locks (`packages/core/wenyi_core/storage/locks.py`). Two interchangeable backends
-satisfy one contract (`packages/core/tests/test_locks_contract.py`): the optional
-`wenyi-locks` native library loaded through ctypes and a pure-Python fallback.
-The backend is probed once per process:
+locks from one module, `packages/core/wenyi_core/storage/locks.py`. The operating
+system provides mutual exclusion: `flock` on POSIX and a lock on byte 0 on Windows.
+Lock names, waiting, re-entry detection and error classification are defined there
+and pinned by `packages/core/tests/test_locks_contract.py`:
 
-- `WENYI_LOCKS_BACKEND` selects `auto` (default), `rust` or `python`. `auto` and
-  `rust` prefer the native library; `python` always uses the fallback. Unknown
-  values raise `ValueError`.
-- `WENYI_LOCKS_LIB` names an explicit shared library (`wenyi_locks.dll`,
-  `libwenyi_locks.dylib` or `libwenyi_locks.so`) and is tried first; if it fails
-  to load, the override is ignored with an error log and the search continues.
-  Without it the loader probes the PyInstaller bundle directory,
-  `$CARGO_TARGET_DIR/{release,debug}` and the repository-root
-  `target/{release,debug}` — native crates share the root Cargo workspace, so a
-  checkout build is found without an override.
-- `WENYI_LOCKS_MODE` decides what a failed native load means: `warn` (default)
-  logs one warning naming the tried paths and keeps the Python fallback, `error`
-  fails lock acquisition with those reasons, and `silent` keeps the fallback
-  without the warning. Unknown values raise `ValueError`.
-
-Build the library with `cargo build -p wenyi-locks` (or `--release`); how release
-packaging bundles it is described in [Desktop releases](releasing.md).
+- A blocking acquisition retries on every platform until it succeeds or reaches its
+  optional deadline, stays interruptible, and periodically reports the recorded
+  holder to stderr. A non-blocking one raises `StorageBusyError`.
+- Re-entry from the owning thread raises `LockReentryError` instead of waiting
+  forever. Intentional nesting belongs in the depth tracking of the stores.
+- Only contention counts as busy. A missing directory, a full disk or a read-only
+  location raises its own `OSError`.
+- Lock files are never deleted or truncated, and their names are part of the on-disk
+  format. The Desktop shell locks some of them through the Rust standard library, so
+  changing the lock primitive requires changing both sides.
 
 ### Saved settings reconstruction
 
@@ -226,7 +258,10 @@ checkpoints survive a forced stop.
 Export coordination holds one export lock through claim, render and publication; rendering
 never publishes. The catalog commits the published artifact and its job's successful
 status together. Retired history is hidden at that commit; reclaiming its files afterward
-cannot change publication status.
+cannot change publication status. Render failures and orphan recovery also commit both
+statuses together, after checking project and job ownership. A delivery that cannot take
+the lock does not publish a failure. Recovery can copy a failed job's original error to its
+still-unfinished export under the lock, without rendering again.
 
 Pause admission checks the latest non-export run and active status in one catalog
 transaction. Source replacement commits preview-cache invalidation before publishing
@@ -244,7 +279,9 @@ policy and prompt-resource rules live in [pipeline development](pipeline.md).
 The crate lives in `packages/core/rust/`. `src/lib.rs` is the PyO3 boundary;
 `src/epub/` contains the engine, with `ingest.rs` and `extract.rs` for reading,
 `export.rs`, `generate.rs` and `html.rs` for writing, and shared modules for the
-archive, DOM, tokenizers, links and worker budget.
+archive, DOM, tokenizers, links and worker budget. `edit/` serves
+[versioned EPUB edits](versioned-workspaces.md#epub-source-and-translation): it inspects a book,
+replaces ranges of the source text and compares two editions.
 
 Core's private PyO3 extension opens the ZIP, reads OPF and NAV/NCX, builds XHTML
 trees, extracts paragraphs and notes, and groups them into logical chapters. The

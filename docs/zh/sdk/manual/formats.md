@@ -17,7 +17,7 @@ EPUB、Word 等文档已经有现成的 [`read` 和 `write`](../reference/docume
 | 参数 | 用途 |
 |---|---|
 | `role` | 标题设为 `"title"`。不适合充当上下文的文字另取一个名字，例如 `"label"`。默认是 `"body"`。 |
-| `group` | 把属于同一部分的文本归到一起，例如一个场景或一章。批次和上下文都不会跨组。 |
+| `group` | 把属于同一部分的文本归到一起，例如一个场景或一章。批次不会跨组；上下文也不跨组，但文档的章节之间例外。 |
 | `id` | 用于本身就有名称的条目，必须唯一。不填时按文本内容识别单元，内容重复的按先后顺序区分。 |
 
 ## 保护不是文字的东西
@@ -71,6 +71,21 @@ line = text.render(span=add_link)
   缺少对象就会出错的场合用它，例如游戏文本。
 - `output.render(...)` 两者都不写出，缺少对象时记录一条警告。
 - `output.unresolved` 列出这些项目，供你按自己的规则处理。
+
+如果你的格式需要逐段添加文字和对象，而不是拼出一个字符串，用 `iter_runs()`。
+在上面的例子中，只有 `the map` 带链接，换行符是单独的对象：
+
+```python
+for run in text.iter_runs():
+    styles = [span.data for span in run.spans]
+    if run.placeholder is not None:
+        print("object", run.placeholder.data, styles)
+    else:
+        print("text", run.text, styles)
+```
+
+每个 [`TextRun`](../reference/text.md#textrun) 都带有覆盖它的全部区间。
+如果整句还有一层粗体，`the map` 这个片段就会同时带有粗体和链接。
 
 ## 检查
 

@@ -205,7 +205,8 @@ def chapter_summaries(pid: str) -> list[dict]:
                           AND btrim(s.source,%s)<>'') AS src_words,
                       (SELECT COUNT(*) FROM segments s
                         WHERE s.project_id=ch.project_id AND s.chapter_seq=ch.seq
-                          AND btrim(s.source,%s)<>'' AND s.target IS NOT NULL) AS tgt_words
+                          AND btrim(s.source,%s)<>'' AND s.target IS NOT NULL) AS tgt_words,
+                      (ch.meta->>'skip_translation')::boolean AS skip_translation
                  FROM chapters ch WHERE ch.project_id=%s ORDER BY ch.seq""",
             (SOURCE_WHITESPACE, SOURCE_WHITESPACE, pid),
         ).fetchall()
@@ -217,6 +218,7 @@ def chapter_summaries(pid: str) -> list[dict]:
             "status": r[3] or "pending",
             "word_count": r[4] or 0,
             "target_word_count": r[5] or 0,
+            "skip_translation": bool(r[6]),
         }
         for r in rows
     ]
@@ -334,6 +336,16 @@ def get_job_by_arq_id(arq_job_id: str) -> dict[str, Any] | None:
             (arq_job_id,),
         ).fetchone()
     return _job_row(row)
+
+
+def active_run_id(pid: str, kind: str) -> str | None:
+    with _conn() as c:
+        row = c.execute(
+            """SELECT run_id FROM jobs WHERE project_id=%s AND kind=%s
+               AND status IN ('queued','running') ORDER BY id DESC LIMIT 1""",
+            (pid, kind),
+        ).fetchone()
+    return row[0] if row else None
 
 
 def latest_workflow_job(pid: str) -> dict[str, Any] | None:

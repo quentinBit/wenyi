@@ -50,7 +50,8 @@ and direct Core configuration validation reject unknown fields.
   queued snapshots retain their old IDs. Referenced registrations cannot be
   deleted until those references are changed.
 
-CLI/Web keys come only from environment variables. Desktop additionally supports
+Web keys come only from environment variables. The CLI also reads them from a
+[`.env` file](../guide/cli.md#api-keys) beside the configuration. Desktop additionally supports
 manual credentials, automatically using the OS credential store when available,
 otherwise session-only memory. Never put real keys in YAML, URLs, model options,
 or shared files. Credential entry, saving, and reset procedures belong in the
@@ -61,7 +62,7 @@ platform guides, especially [Desktop](../guide/desktop.md).
 | Setting | Default | Values / meaning |
 |---|---|---|
 | `language.source` | `auto` | Model-based detection, or an explicit language code. |
-| `language.target` | `zh` | A supported code; `auto` is not allowed. |
+| `language.target` | `zh` | Explicit language code or English name; `auto` is not allowed. |
 
 ```yaml
 language:
@@ -83,14 +84,18 @@ aliases include `zh-Hans` / `zh-CN` → `zh`, `zh-TW` → `zh-Hant`,
 `ja-JP` → `ja`, `ko-KR` → `ko`, and `vi-VN` → `vi`. Registered script/region
 variants are preserved rather than truncated.
 
-The source, whether configured or detected, may also be any other ISO 639
-language: a two- or three-letter code such as `th`, `ar` or `yue`, optionally with
-a script or region (`sr-Latn`, `es-MX`), or its English name. Wenyi uses the
-shortest ISO code, so `tha` and `Thai` become `th`. Such a source has no built-in
-profile; prompts name the language and use the generic source guidance, as
-`auto` does. A tag that extends a built-in language, such as `es-MX`, keeps that
-language's source guidance. Targets must be built-in languages. Unrecognized codes
-and identical source/target languages after normalization/detection are rejected.
+The CLI and Python SDK accept any language in the ISO 639 catalog as **source
+or target**. Use a two- or three-letter code (`th`, `ar`, `yue`), optionally with
+a script or region (`sr-Latn`, `es-MX`), or an English name. For example,
+`language: {source: auto, target: Thai}` translates into Thai. Quote codes such
+as `"no"` and `"yes"` in YAML so they are not read as booleans. Web and Desktop
+project creation still limits targets to the built-in profiles above.
+
+`tha` and `Thai` normalize to `th` and share the same translation state. Prompts
+name languages without a profile and use generic guidance. Variants can reuse
+compatible guidance: `es-MX` uses Spanish writing rules but keeps its Mexican
+language tag in prompts, state and exports. Unrecognized codes and identical
+source/target languages after normalization or detection are rejected.
 
 Translation is direct between the selected languages, with no Chinese pivot.
 Generated descriptive metadata is requested in the target language; original
@@ -132,6 +137,45 @@ one connection named after the provider, one registered model, and a separate ro
 Other provider kinds have no built-in preset: configure explicit profiles.
 Presets do not query the remote service for capabilities.
 
+<a id="one-model"></a>
+
+### One model for every operation
+
+Without a preset, every operation needs a route, also when it uses the same model as the others.
+This is a complete `llm` section for a server of your own:
+
+```yaml
+llm:
+  providers:
+    local:
+      kind: openai-compatible
+      base_url: http://127.0.0.1:8000/v1
+      api_key_env: LOCAL_MODEL_KEY
+  models:
+    local/YOUR_MODEL: {}
+  routes:
+    language.detect: {model: local/YOUR_MODEL}
+    analysis.style: {model: local/YOUR_MODEL}
+    synopsis.chapter: {model: local/YOUR_MODEL}
+    synopsis.book: {model: local/YOUR_MODEL}
+    translation.body: {model: local/YOUR_MODEL}
+    translation.title: {model: local/YOUR_MODEL}
+    polish.body: {model: local/YOUR_MODEL}
+    glossary.extract: {model: local/YOUR_MODEL}
+    glossary.align_history: {model: local/YOUR_MODEL}
+    glossary.note: {model: local/YOUR_MODEL}
+    annotation.align: {model: local/YOUR_MODEL}
+    review.scan: {model: local/YOUR_MODEL}
+    review.verify: {model: local/YOUR_MODEL}
+    review.arbitrate: {model: local/YOUR_MODEL}
+    review.fix: {model: local/YOUR_MODEL}
+    autofix.verify: {model: local/YOUR_MODEL}
+    autofix.fix: {model: local/YOUR_MODEL}
+```
+
+Replace the address and the model name. Leave out `api_key_env` if the server needs no key. For
+a [provider with a default endpoint](#provider-options), change `kind` and leave out `base_url`.
+
 <a id="model-profiles"></a>
 
 ### Connections, profiles, and routes
@@ -146,6 +190,7 @@ Presets do not query the remote service for capabilities.
 | `llm.providers.<id>.max_retries` | `4` additional transport attempts; integer ≥ 0. |
 | `llm.providers.<id>.max_concurrency` | Unset/unlimited; positive integer if supplied. |
 | `llm.providers.<id>.quota_group` | Unset; otherwise reference a configured quota group. |
+| `llm.providers.<id>.stream` | `false`; `true` receives replies as a stream. Every kind except `gemini` and `fake`. |
 | `llm.models.<connection/model>` | `{}` registers the model with provider defaults. |
 | `llm.models.<connection/model>.max_output_tokens` | Unset; positive integer if supplied. |
 | `llm.models.<connection/model>.options` | `{}`; adapter-specific fields below. |
@@ -259,6 +304,13 @@ HTTP 408/409/429, 5xx responses, and empty responses are retryable; ordinary 4xx
 errors are not. Retry waiting releases the connection slot and responds to
 cancellation. Output-structure retries are controlled separately by the pipeline.
 
+Set `stream: true` on a connection whose gateway cuts off long requests, for example
+with HTTP 524 from Cloudflare. Text then arrives while the model writes, so the
+gateway does not see an idle request; `timeout` limits the wait for each piece rather
+than for the whole reply. The endpoint must support streaming and
+`stream_options.include_usage`, which reports token usage. A stream that ends before
+the model has finished is retried like a lost connection.
+
 MinerU PDF parsing is independent of these connections and uses
 `MINERU_API_KEY` in CLI/Web. Desktop checks that environment variable first,
 then its manual credential; see [Desktop credentials](../guide/desktop.md).
@@ -273,7 +325,7 @@ its stage is disabled; reachable checks follow the selected workflow switches.
 | Operation | Purpose |
 |---|---|
 | `language.detect` | Source-language detection |
-| `analysis.style` | Style and character-voice analysis |
+| `analysis.style` | Style analysis |
 | `synopsis.chapter` | Chapter digest |
 | `synopsis.book` | Whole-book synopsis |
 | `translation.body` | Body translation, including the three drafts |
@@ -354,7 +406,7 @@ Changing translation, analysis, or synopsis models preserves completed work and
 uses new routes for pending calls. Matching Review identities can reuse or resume
 results; changing a relevant model, endpoint, inference option, or protocol starts
 a new Review. Unrelated routes, credential rotation, connection renaming, and
-concurrency changes do not by themselves invalidate it.
+concurrency or streaming changes do not by themselves invalidate it.
 Unfinished Autofix inference planning requires its original routes; already
 indexed publication can finish from saved candidates.
 

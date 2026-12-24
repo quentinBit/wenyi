@@ -47,12 +47,17 @@ the state of the CLI, so with `paths.state_dir` set to this folder, commands suc
 `select` receives each paragraph as the same `Unit` that `wy.read` returns, and answers
 whether to translate it. The program looks at the chapter title and at the role `"note"`,
 which marks the text of footnotes. The text itself works as well:
-`"©" not in str(unit.text)`.
+`"©" not in str(unit.text)`. A long paragraph, which the workflow translates in parts, is
+still shown whole, and the answer applies to all of it.
 
-What you reject keeps its source text. It takes part in no step, so it costs nothing. You can
-change your mind later: run again with another `select`, and paragraphs that are now
-wanted are translated. A finished translation is never taken back. Without `select`, the
-last choice stays in force.
+What you reject is written in its source text. It takes part in no step, so it costs nothing.
+You can change your mind later, even after the book is finished. Run again with another
+`select`: paragraphs that are now wanted are translated, or continued where they stopped, and
+paragraphs that are now rejected are written in the source text again. Their translation is
+not deleted. It comes back, without a request, when they are wanted again. Such a run makes
+the summaries of the changed chapters again. `export` asks nothing: it writes the book with
+the `select` you pass, and does not remember it. Without `select`, the choice of the last
+run stays in force.
 
 ## Change the wording, the models, the readings
 
@@ -107,7 +112,8 @@ All other keywords are settings of the official workflow, for example `polish=Fa
 `review=False` or `translation_mode="three_draft_synthesis"`. They are listed in the
 [configuration reference](../../reference/configuration.md#pipeline), and the
 [translation pipeline](../../guide/pipeline.md) explains what they cost. A
-[PDF can keep its pages](pdf.md#in-the-built-in-workflow) with two of them.
+[PDF can keep its pages](pdf.md#in-the-built-in-workflow) with two of them. Pass them here even if
+the engine comes from `Engine.from_config`, which does not read the `pipeline` section.
 
 The program sets `review=False`. Without it, the workflow also reviews and corrects the
 book, which takes considerably more requests.

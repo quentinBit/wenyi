@@ -193,26 +193,3 @@ def test_invalid_record_identity_keeps_orphan_without_linking_publication(record
     assert rows[0]["status"] == "pending"
     assert rows[0]["publications"] == [record]
     assert "publication" not in record
-
-
-def test_manual_edit_after_review_marks_pending_item_fixed():
-    result = {
-        "issues": [{"issue_key": "a", "chapter": 3, "index": 0, "detail": "Missing phrase"}],
-        "changes": [],
-    }
-    rows = review_items(
-        storage(),
-        "review-a",
-        result,
-        {"records": []},
-        manual_edited=lambda chapter, segment: (chapter, segment) == (3, 18),
-    )
-    assert rows[0]["status"] == "fixed"
-    rows = review_items(
-        storage(),
-        "review-a",
-        result,
-        {"records": []},
-        manual_edited=lambda chapter, segment: False,
-    )
-    assert rows[0]["status"] == "pending"

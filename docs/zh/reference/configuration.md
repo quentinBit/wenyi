@@ -43,7 +43,7 @@ CLI 读取当前工作目录的 `config.yaml`；使用 `wenyi --config PATH ...`
 - 在设置界面修改已登记的连接名或模型名会更新项目选择，不改写历史用量和排队快照。
   被引用的注册项必须先调整引用才能删除。
 
-CLI/Web 的密钥只从环境变量读取。Desktop 另支持手动凭据：
+Web 的密钥只从环境变量读取。CLI 还会读取配置文件旁的 [`.env` 文件](../guide/cli.md#api-keys)。Desktop 另支持手动凭据：
 系统凭据库可用时自动使用，否则只保存在当前会话内存中。
 真实密钥不能进入 YAML、URL、模型选项或共享文件。
 输入、保存和重置凭据的操作见各平台指南，尤其是 [Desktop](../guide/desktop.md)。
@@ -55,7 +55,7 @@ CLI/Web 的密钥只从环境变量读取。Desktop 另支持手动凭据：
 | 设置 | 默认值 | 取值／含义 |
 |---|---|---|
 | `language.source` | `auto` | 模型识别，或显式语言代码。 |
-| `language.target` | `zh` | 支持的代码，不接受 `auto`。 |
+| `language.target` | `zh` | 显式语言代码或英文名称，不接受 `auto`。 |
 
 ```yaml
 language:
@@ -77,11 +77,15 @@ language:
 `ja-JP` → `ja`、`ko-KR` → `ko`、`vi-VN` → `vi`。
 已注册的文字／地区变体保留，不截断为两字母。
 
-源语言（无论显式配置还是自动识别）还可以是其他任何 ISO 639 语言：
-两字母或三字母代码，如 `th`、`ar`、`yue`，可附带文字或地区（`sr-Latn`、`es-MX`），
-也可以写英文语言名。Wenyi 采用最短的 ISO 代码，`tha` 和 `Thai` 都会变成 `th`。
-这类源语言没有内置配置，提示词会写明语言名称，并像 `auto` 一样使用通用的原文指引。
-扩展内置语言的标签（如 `es-MX`）沿用该语言的原文指引。目标语言必须是内置语言。
+CLI 和 Python SDK 的**源语言和目标语言**都可以是 ISO 639 目录中的任意语言。
+可用两字母或三字母代码（如 `th`、`ar`、`yue`），可附带文字或地区（`sr-Latn`、`es-MX`），
+也可以写英文语言名。例如 `language: {source: auto, target: Thai}` 表示自动识别原文并译成泰语。
+在 YAML 中给 `"no"`、`"yes"` 等代码加引号，避免被解析为布尔值。
+Web 和 Desktop 创建项目时的目标语言仍限于上表的内置语言。
+
+`tha` 和 `Thai` 都会规范化为 `th`，共用同一份翻译状态。
+没有内置配置时，提示词会写明语言名称并使用通用指引。语言变体可沿用兼容的指引：
+例如 `es-MX` 沿用西班牙语写作规则，但提示词、状态和导出仍保留墨西哥地区标签。
 无法识别的代码，以及规范化／识别后源目标完全相同的语言会被拒绝。
 
 翻译在所选语言间直接进行，不经中文中转。生成的说明性元数据要求使用目标语言，
@@ -123,6 +127,45 @@ llm:
 其他提供商没有内置预设，需要显式配置模型。
 预设不会向远端查询能力。
 
+<a id="one-model"></a>
+
+### 所有阶段使用同一个模型
+
+不用预设时，每个阶段都要写一条路由，即使它们使用同一个模型。
+下面是连接自建服务的完整 `llm` 部分：
+
+```yaml
+llm:
+  providers:
+    local:
+      kind: openai-compatible
+      base_url: http://127.0.0.1:8000/v1
+      api_key_env: LOCAL_MODEL_KEY
+  models:
+    local/YOUR_MODEL: {}
+  routes:
+    language.detect: {model: local/YOUR_MODEL}
+    analysis.style: {model: local/YOUR_MODEL}
+    synopsis.chapter: {model: local/YOUR_MODEL}
+    synopsis.book: {model: local/YOUR_MODEL}
+    translation.body: {model: local/YOUR_MODEL}
+    translation.title: {model: local/YOUR_MODEL}
+    polish.body: {model: local/YOUR_MODEL}
+    glossary.extract: {model: local/YOUR_MODEL}
+    glossary.align_history: {model: local/YOUR_MODEL}
+    glossary.note: {model: local/YOUR_MODEL}
+    annotation.align: {model: local/YOUR_MODEL}
+    review.scan: {model: local/YOUR_MODEL}
+    review.verify: {model: local/YOUR_MODEL}
+    review.arbitrate: {model: local/YOUR_MODEL}
+    review.fix: {model: local/YOUR_MODEL}
+    autofix.verify: {model: local/YOUR_MODEL}
+    autofix.fix: {model: local/YOUR_MODEL}
+```
+
+把地址和模型名换成你自己的。服务不需要 Key 时，去掉 `api_key_env`。
+使用[有默认地址的提供商](#provider-options)时，修改 `kind` 并去掉 `base_url`。
+
 <a id="model-profiles"></a>
 
 ### 连接、模型配置与路由
@@ -137,6 +180,7 @@ llm:
 | `llm.providers.<id>.max_retries` | 额外传输尝试 `4` 次，整数 ≥ 0。 |
 | `llm.providers.<id>.max_concurrency` | 不设置则不限制；设置时为正整数。 |
 | `llm.providers.<id>.quota_group` | 默认不设置，否则引用已有配额组。 |
+| `llm.providers.<id>.stream` | `false`；设为 `true` 时以流式接收回答。除 `gemini` 和 `fake` 外的类型均可使用。 |
 | `llm.models.<连接名/模型名>` | `{}` 表示登记该模型并使用提供商默认参数。 |
 | `llm.models.<连接名/模型名>.max_output_tokens` | 默认不设置；设置时为正整数。 |
 | `llm.models.<连接名/模型名>.options` | `{}`，下文的适配器专属字段。 |
@@ -241,6 +285,11 @@ DeepSeek 推理强度支持 `low`、`high` 和 `max`；
 连接／超时、HTTP 408/409/429、5xx 和空响应可重试，普通 4xx 不重试。
 重试等待会释放连接名额并响应取消；输出结构重试由流程设置独立控制。
 
+如果网关会中断耗时较长的请求，例如 Cloudflare 返回 HTTP 524，可为该连接设置 `stream: true`。
+模型边写边返回，网关不会认为请求闲置；此时 `timeout` 限制的是每段内容的等待时间，而不是整个回答。
+端点需要支持流式输出，以及用于返回 token 用量的 `stream_options.include_usage`。
+流在模型写完之前结束时，按连接中断处理并重试。
+
 MinerU PDF 解析独立于模型连接，CLI/Web 使用 `MINERU_API_KEY`。
 Desktop 优先检查该环境变量，再使用手动凭据，见 [Desktop 凭据](../guide/desktop.md)。
 只有未缓存的 MinerU 转换需要密钥，密钥不应进入项目配置或解析缓存。
@@ -256,7 +305,7 @@ BabelDOC 是独立 HTTP 服务。
 | 操作 | 用途 |
 |---|---|
 | `language.detect` | 源语言识别 |
-| `analysis.style` | 风格与人物语气分析 |
+| `analysis.style` | 风格分析 |
 | `synopsis.chapter` | 章节摘要 |
 | `synopsis.book` | 全书概要 |
 | `translation.body` | 正文翻译，包括三译合润的初稿 |
@@ -331,7 +380,7 @@ Token 限额按提示词的 UTF-8 字节数除以 `token_estimate_divisor` 后�
 
 更换翻译、分析或概要模型保留已完成工作，待完成请求使用新路由。
 审校身份匹配时可以复用或续跑；相关模型、端点、推理选项或协议变化会开启新审校。
-无关路由、凭据轮换、连接重命名与并发调整本身不会使它失效。
+无关路由、凭据轮换、连接重命名、并发与流式设置的调整本身不会使它失效。
 未完成的自动修复模型规划需要原路由；已经写入索引的发布可从保存的候选继续。
 
 用量保持累计，并提供独立的操作、提供商和模型视图。推理身份按模型／端点／选项区分。
