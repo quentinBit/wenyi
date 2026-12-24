@@ -60,6 +60,7 @@ def chapter_summaries(
                 "status": "pending",
                 "word_count": len(chapter.text_segments),
                 "target_word_count": 0,
+                "skip_translation": False,
             }
             for chapter in document.chapters
         ]

@@ -160,61 +160,6 @@ class TestGlossary(unittest.TestCase):
         self.assertEqual(term.status, "ok")
         self.assertEqual(self.store.open_conflicts(), [])
 
-    def test_rejected_candidate_does_not_reopen_conflict(self):
-        self.store.upsert_term(GlossaryTerm(source="Name", target="甲"), chapter=0)
-        self.assertEqual(
-            self.store.upsert_term(GlossaryTerm(source="Name", target="乙"), chapter=1),
-            "conflict",
-        )
-        # User keeps the established target.
-        self.assertTrue(self.store.resolve_term("Name", "甲"))
-        self.store.mark_conflicts_resolved("Name")
-        # A later chapter re-proposing the same candidate stays silent.
-        self.assertEqual(
-            self.store.upsert_term(GlossaryTerm(source="Name", target="乙"), chapter=5),
-            "unchanged",
-        )
-        self.assertEqual(self.store.open_conflicts(), [])
-        # A genuinely new candidate still conflicts.
-        self.assertEqual(
-            self.store.upsert_term(GlossaryTerm(source="Name", target="丙"), chapter=6),
-            "conflict",
-        )
-
-    def test_rejected_candidate_variants_do_not_reopen_conflict(self):
-        self.store.upsert_term(GlossaryTerm(source="Yamen", target="衙門"), chapter=0)
-        self.assertEqual(
-            self.store.upsert_term(GlossaryTerm(source="Yamen", target="縣衙"), chapter=1),
-            "conflict",
-        )
-        self.assertTrue(self.store.resolve_term("Yamen", "衙門"))
-        self.store.mark_conflicts_resolved("Yamen")
-        # Punctuation/spacing variant of the rejected candidate stays silent.
-        self.assertEqual(
-            self.store.upsert_term(GlossaryTerm(source="Yamen", target="縣衙。"), chapter=5),
-            "unchanged",
-        )
-        self.assertEqual(self.store.open_conflicts(), [])
-
-    def test_article_variant_folds_into_existing_term(self):
-        self.store.upsert_term(
-            GlossaryTerm(source="second Fogg expedition", target="第二次福格遠征"), chapter=1
-        )
-        result = self.store.upsert_term(
-            GlossaryTerm(source="the second Fogg expedition", target="第二次福格遠征"), chapter=3
-        )
-        self.assertEqual(result, "unchanged")
-        terms = self.store.all_terms()
-        self.assertEqual(len(terms), 1)
-        self.assertIn("the second Fogg expedition", terms[0].aliases)
-        # A different target under the variant conflicts against the same term.
-        result = self.store.upsert_term(
-            GlossaryTerm(source="The Second Fogg Expedition", target="第二次福格敦煌考察"),
-            chapter=4,
-        )
-        self.assertEqual(result, "conflict")
-        self.assertEqual(self.store.open_conflicts()[0]["source"], "second Fogg expedition")
-
     def test_concurrent_upserts_make_one_atomic_conflict_decision(self):
         path = os.path.join(self.tmp.name, "concurrent.db")
         initial = GlossaryStore(path)

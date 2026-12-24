@@ -7,22 +7,13 @@ from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Literal
 
 from ..context import BackendStorage
+from ..ports.exports import ExportExecutionStore, persisted_export_id
 from ..ports.jobs import JobRepository
 from .contracts import ExportRequest
 from .operations import OperationServices
-
-
-class ExportStatusWriter(Protocol):
-    def __call__(self, export_id: int, status: str, *, error: str | None = None) -> None: ...
-
-
-class ExportPublisher(Protocol):
-    def __call__(
-        self, pid: str, export_id: int, output: str, *, job_id: int | None = None
-    ) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -30,8 +21,7 @@ class ExportDependencies:
     jobs: JobRepository
     storage_for: Callable[[str], BackendStorage]
     render: Callable[[ExportRequest], str]
-    publish: ExportPublisher
-    set_status: ExportStatusWriter
+    exports: ExportExecutionStore
 
 
 def render_export(
@@ -49,8 +39,7 @@ def render_export(
     preserve_source_style: bool = False,
 ) -> str:
     """Return a complete private output; only the coordinator may publish it."""
-    from wenyi_core.formats.assemble.policy import export_plan
-    from wenyi_core.formats.assemble.writer import assemble
+    from wenyi_core import BookExport
     from wenyi_core.pipeline.prepare.input_preparation import load_parsed_document
     from wenyi_core.storage.language_policies import persist_plan
     from wenyi_core.storage.run_store import ExportSnapshotStore, source_sha256
@@ -80,27 +69,17 @@ def render_export(
             )
             del document
         with storage.assemble_lock():
-            plan = export_plan(
-                snapshot,
-                fmt,
-                bilingual=bilingual,
-                order=order,
-                preserve_source_style=preserve_source_style,
-                about_page=about_page,
-            )
-            persist_plan(storage, plan)
-            assemble(
+            edition = BookExport(
                 snapshot,
                 source,
-                out_path=out_path,
-                out_format=fmt,
+                format=fmt,
                 bilingual=bilingual,
-                order=order,
-                about_page=about_page,
+                source_first=order == "source_first",
                 preserve_source_style=preserve_source_style,
-                babeldoc_timeout=config.pipeline.babeldoc_timeout,
-                language_policy=plan,
+                about_page=about_page,
             )
+            persist_plan(storage, edition.policy)
+            edition.write(out_path, pdf_timeout=config.pipeline.babeldoc_timeout)
         if source_sha256(source) != source_digest:
             raise ValueError("Source changed during export; ensure the file is stable and retry")
         return out_path
@@ -115,17 +94,16 @@ def execute(request: ExportRequest, dependencies: ExportDependencies) -> int:
             if job is None or job["status"] != "queued":
                 return export_id
             job_id = job["id"]
-            if not dependencies.jobs.set_job_status(job_id, "running", expected_status="queued"):
-                return export_id
+        if not dependencies.exports.claim_export(pid, export_id, job_id=job_id):
+            return export_id
         try:
-            dependencies.set_status(export_id, "running")
             output = dependencies.render(request)
-            dependencies.publish(pid, export_id, output, job_id=job_id)
+            dependencies.exports.publish_export(pid, export_id, output, job_id=job_id)
             return export_id
         except BaseException as error:
             # Native render panics arrive as BaseException subclasses; record the
             # failure states under the export lock before re-raising.
-            _record_failure(export_id, job_id, dependencies, error)
+            dependencies.exports.fail_export(pid, export_id, str(error), job_id=job_id)
             raise
 
 
@@ -135,40 +113,19 @@ def _matching_job(request: ExportRequest, dependencies: ExportDependencies) -> d
         job
         and job["kind"] == "export"
         and job["project_id"] == request.project_id
-        and job["params"].get("export_id") == request.export_id
+        and persisted_export_id(job["params"]) == request.export_id
     ):
         return job
     return None
 
 
-def _record_failure(
-    export_id: int, job_id: int | None, dependencies: ExportDependencies, error: BaseException
-) -> None:
-    message = str(error)
-    if job_id is not None:
-        dependencies.jobs.set_job_status(
-            job_id, "error", error=message, expected_status={"queued", "running"}
-        )
-    dependencies.set_status(export_id, "error", error=message)
-
-
-def _record_startup_failure(
-    request: ExportRequest, dependencies: ExportDependencies, error: BaseException
-) -> None:
-    job = _matching_job(request, dependencies)
-    if not request.run_id or (job and job["status"] in {"queued", "running", "error"}):
-        _record_failure(request.export_id, job["id"] if job else None, dependencies, error)
-
-
 async def run(request: ExportRequest, dependencies: ExportDependencies) -> int:
+    # Before acquiring the lock this delivery owns nothing. Leave unclaimed jobs
+    # for redelivery or locked orphan recovery rather than failing another writer.
     task = asyncio.create_task(asyncio.to_thread(execute, request, dependencies))
     try:
         return await asyncio.shield(task)
     except asyncio.CancelledError:
         # A snapshot render must finish publication before its worker slot is released.
         await asyncio.shield(task)
-        raise
-    except BaseException as error:
-        # Also handle startup/lock failures before execute could record the error.
-        await asyncio.to_thread(_record_startup_failure, request, dependencies, error)
         raise

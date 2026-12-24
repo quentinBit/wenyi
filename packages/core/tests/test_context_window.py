@@ -109,8 +109,9 @@ def test_synopsis_requests_are_bounded():
     client = FakeClient(handler=handler)
     synopsizer = Synopsizer(client, _config())
     digests = ["digest " * 2000 for _ in range(50)]
-    terms = [GlossaryTerm(source="digest", target="摘要")]
-    assert synopsizer.book_synopsis(digests, "style " * 20000, terms)
+    # Upstream v1.11 removed the glossary-mappings injection from _synth,
+    # so book_synopsis no longer takes terms.
+    assert synopsizer.book_synopsis(digests, "style " * 20000)
     assert synopsizer.digest_chapter("source " * 30000)
     assert client.calls
     for call in client.calls:

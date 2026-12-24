@@ -12,7 +12,7 @@ from wenyi_core.models.document import SKIP_META_KEY
 
 from ..context import BackendStorage, current_context
 from ..errors import CHAPTER_NOT_FOUND, SEGMENT_NOT_FOUND, ApiError
-from ..review_presentation import adopt_all_suggestions, review_items
+from ..review_presentation import review_items
 from ..schemas import (
     ChapterSegments,
     JobEnqueued,
@@ -59,7 +59,7 @@ def _reconcile_running(pid: str, runs: list[dict]) -> None:
         if (
             job
             and job["project_id"] == pid
-            and job["kind"] in {"translation", "chapter_translation", "review"}
+            and job["kind"] in {"translation", "review"}
             and job["status"] in {"paused", "interrupted", "error"}
         ):
             run["status"] = job["status"]
@@ -77,42 +77,12 @@ def _reconcile_running(pid: str, runs: list[dict]) -> None:
         # Older artifacts have only scoped Review events. The newest matching
         # invocation wins, including a live resume of a previously paused Review.
         for job in repository.list_jobs(pid):
-            if job["kind"] in {"translation", "chapter_translation", "review"}:
+            if job["kind"] in {"translation", "review"}:
                 rid = repository.job_review_id(job["id"])
                 if rid in legacy:
                     apply(legacy.pop(rid), job)
                     if not legacy:
                         break
-
-
-def _manual_edit_checker(storage, started_at):
-    """Return a cached test: was this paragraph hand-edited after the review started?"""
-
-    def parse(value):
-        try:
-            moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        except ValueError:
-            return None
-        return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
-
-    since = parse(started_at) if started_at else None
-    cache: dict[tuple[int, int], bool] = {}
-
-    def check(chapter: int, segment: int) -> bool:
-        key = (chapter, segment)
-        if key not in cache:
-            try:
-                history = storage.load_segment_history(chapter, segment)
-            except (KeyError, FileNotFoundError):
-                history = []
-            cache[key] = any(
-                entry.get("kind") == "manual"
-                and (since is None or ((at := parse(entry.get("created_at"))) and at >= since))
-                for entry in history
-            )
-        return cache[key]
-
-    return check
 
 
 @router.post("/run", response_model=JobEnqueued)
@@ -146,42 +116,9 @@ def get_run(pid: str, rid: str) -> dict:
     require_project(pid)
     with closing(storage_for(pid)) as storage, storage.state_lock():
         run = _review_run(storage, rid)
-        run["items"] = review_items(
-            storage,
-            rid,
-            run["result"],
-            run["autofix"],
-            manual_edited=_manual_edit_checker(storage, run.get("created_at")),
-        )
+        run["items"] = review_items(storage, rid, run["result"], run["autofix"])
     _reconcile_running(pid, [run])
     return run
-
-
-@router.post("/runs/{rid}/adopt-all")
-def adopt_all_review_suggestions(pid: str, rid: str) -> dict:
-    with project_write(pid) as (_project, storage):
-        if not storage.exists():
-            raise HTTPException(409, "Prepare the book before adopting review suggestions")
-        run = _review_run(storage, rid)
-        return adopt_all_suggestions(
-            storage,
-            rid,
-            run,
-            manual_edited=_manual_edit_checker(storage, run.get("created_at")),
-        )
-
-
-@router.post("/runs/{rid}/force-fix", response_model=JobEnqueued)
-async def force_fix_review_issues(pid: str, rid: str) -> dict:
-    """AI-fix remaining opinion-only issues as a job; ambiguity stays pending."""
-    require_project(pid)
-    if not re.fullmatch(r"review-[A-Za-z0-9_-]+", rid):
-        raise HTTPException(404, "review run not found")
-    with closing(storage_for(pid)) as storage:
-        if not storage.exists():
-            raise HTTPException(409, "Prepare the book before force-fixing review issues")
-        _review_run(storage, rid)
-    return await start_job(pid, "review", params={"force_fix_review_id": rid})
 
 
 @router.get("/{ci}", response_model=ChapterSegments)
@@ -214,7 +151,7 @@ def edit_segment(pid: str, ci: int, seg_idx: int, body: SegmentEdit) -> dict:
         if before == body.target:
             return {"ok": True, "index": seg_idx}
         segment.target = body.target
-        chapter.meta.pop("review_passed", None)
+        # The latest review judged the text as it was; its findings no longer apply.
         chapter.meta["review_invalidated_at"] = datetime.now(timezone.utc).isoformat()
         with storage.state_lock():
             storage.save_chapter(chapter, revision_kind="manual")
@@ -253,7 +190,6 @@ def retranslate_segment(pid: str, ci: int, seg_idx: int) -> dict:
             return {"ok": True, "index": seg_idx, "already_pending": True}
         segment.target = None
         segment.target_before_polish = None
-        chapter.meta.pop("review_passed", None)
         chapter.meta["review_invalidated_at"] = datetime.now(timezone.utc).isoformat()
         with storage.state_lock():
             storage.save_chapter(chapter, revision_kind="manual")
@@ -264,20 +200,6 @@ def retranslate_segment(pid: str, ci: int, seg_idx: int) -> dict:
                 index=seg_idx,
             )
     return {"ok": True, "index": seg_idx}
-
-
-@router.get("/{ci}/segments/{seg_idx}/history", response_model=list[SegmentRevision])
-def segment_history(pid: str, ci: int, seg_idx: int) -> list[dict]:
-    project = require_project(pid)
-    if not project.get("initialized"):
-        raise HTTPException(409, "Prepare the book before inspecting translation history")
-    storage = read_storage_for(pid)
-    try:
-        return cast(BackendStorage, storage).load_segment_history(ci, seg_idx)
-    except KeyError:
-        raise ApiError(SEGMENT_NOT_FOUND, 404, "segment not found") from None
-    finally:
-        storage.close()
 
 
 @router.post("/{ci}/skip")
@@ -318,20 +240,15 @@ def skip_chapter(pid: str, ci: int, body: dict) -> dict:
     return {"ok": True, "chapter": ci, "skip_translation": skip}
 
 
-@router.post("/{ci}/complete")
-def mark_reviewed(pid: str, ci: int) -> dict:
-    with project_write(pid) as (_project, storage):
-        if not storage.exists():
-            raise HTTPException(409, "Prepare the book before marking review complete")
-        try:
-            chapter = storage.load_chapter(ci)
-        except (KeyError, FileNotFoundError):
-            raise ApiError(CHAPTER_NOT_FOUND, 404, "chapter not found") from None
-        if any(segment.target is None for segment in chapter.text_segments):
-            raise HTTPException(409, "Translate every text segment before marking review complete")
-        chapter.meta["review_passed"] = True
-        chapter.meta["manual_reviewed_at"] = datetime.now(timezone.utc).isoformat()
-        with storage.state_lock():
-            storage.save_chapter(chapter)
-            storage.log_event("manual_review_completed", chapter=ci)
-    return {"ok": True, "chapter": ci, "review_passed": True}
+@router.get("/{ci}/segments/{seg_idx}/history", response_model=list[SegmentRevision])
+def segment_history(pid: str, ci: int, seg_idx: int) -> list[dict]:
+    project = require_project(pid)
+    if not project.get("initialized"):
+        raise HTTPException(409, "Prepare the book before inspecting translation history")
+    storage = read_storage_for(pid)
+    try:
+        return cast(BackendStorage, storage).load_segment_history(ci, seg_idx)
+    except KeyError:
+        raise ApiError(SEGMENT_NOT_FOUND, 404, "segment not found") from None
+    finally:
+        storage.close()

@@ -317,7 +317,6 @@ class AssembleEnqueued(JobEnqueued):
 
 class GlossaryImport(RequestModel):
     terms: list[TermIn]
-    replace: bool = False
 
 
 class DigestUpdate(RequestModel):
